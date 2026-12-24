@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { TILE_METERS } from "./osm.js";
+import { TILE_METERS, isCardboardSliver } from "./osm.js";
 
 const BOARD = 60;
 const HALF = BOARD / 2;
@@ -141,18 +141,28 @@ const PAPER_LIGHT = `
     vec2 u = f * f * (3.0 - 2.0 * f);
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
   }
+  float detailFade(float coord) {
+    float px = 1.0 / max(fwidth(coord), 1e-5);
+    return smoothstep(1.8, 3.4, px);
+  }
   vec3 paperGrain(vec3 col, vec2 uv) {
+    float fade = detailFade(uv.x * 38.0) * detailFade(uv.y * 38.0);
     float g = noise(uv * 38.0) - 0.5;
     float fibre = noise(vec2(uv.x * 46.0, uv.y * 5.0)) - 0.5;
     float fibre2 = noise(vec2(uv.x * 4.0, uv.y * 41.0)) - 0.5;
     float mott = noise(uv * 1.7) - 0.5;
-    return col * (1.0 + g * 0.08 + (fibre + fibre2) * 0.07 + mott * 0.065);
+    return col * (1.0 + (g * 0.08 + (fibre + fibre2) * 0.07) * fade + mott * 0.065);
   }
-  vec3 paperLight(vec3 albedo, vec3 n, float ao) {
-    float ndl = clamp((dot(n, uSunDir) + 0.12) / 1.12, 0.0, 1.0);
-    vec3 amb = mix(uBounceColor, uSkyColor, clamp(n.y * 0.6 + 0.4, 0.0, 1.0));
+  vec3 paperLight(vec3 albedo, vec3 n, float ao, float shadow) {
+    float ndl = clamp(dot(n, uSunDir), 0.0, 1.0);
+    float wrap = clamp((ndl + 0.02) / 1.02, 0.0, 1.0);
+    vec3 coolShade = mix(uBounceColor * vec3(0.72, 0.80, 0.96), uSkyColor * vec3(0.78, 0.88, 1.08), 0.62);
+    vec3 amb = mix(coolShade, uSkyColor, clamp(n.y * 0.72 + 0.22, 0.0, 1.0));
     float aoc = pow(ao, 1.0 + (1.0 - albedo.r) * 0.55);
-    return albedo * (amb * aoc + uSunColor * ndl * mix(1.0, ao, 0.35));
+    vec3 lit = albedo * (amb * aoc * 0.62 + uSunColor * wrap * shadow * 1.28 * mix(1.0, ao, 0.28));
+    lit = mix(lit, lit * vec3(0.74, 0.84, 1.02), (1.0 - wrap) * 0.42);
+    lit *= mix(0.7, 1.0, shadow);
+    return lit;
   }
   vec3 finish(vec3 c) {
     c = c * (1.0 + 0.06 * c) / (1.0 + 0.14 * c) * 1.07;
@@ -165,17 +175,18 @@ const PAPER_LIGHT = `
 export function createDiorama(canvas) {
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: false,
+    antialias: true,
     alpha: false,
     preserveDrawingBuffer: true,
     powerPreference: "high-performance",
   });
   const mobile = Math.min(window.innerWidth, window.innerHeight) < 820;
-  renderer.setPixelRatio(mobile ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;
+  renderer.setClearColor("#e9e6dd", 1);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#e9e6dd");
@@ -203,15 +214,17 @@ export function createDiorama(canvas) {
 
   const sun = new THREE.DirectionalLight("#fff3e2", 1.2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(mobile ? 2048 : 4096, mobile ? 2048 : 4096);
-  sun.shadow.camera.near = 2;
-  sun.shadow.camera.far = 220;
-  sun.shadow.camera.left = -48;
-  sun.shadow.camera.right = 48;
-  sun.shadow.camera.top = 48;
-  sun.shadow.camera.bottom = -48;
-  sun.shadow.bias = -0.0006;
-  sun.shadow.radius = 2.1;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.near = 8;
+  sun.shadow.camera.far = 180;
+  sun.shadow.camera.left = -46;
+  sun.shadow.camera.right = 46;
+  sun.shadow.camera.top = 46;
+  sun.shadow.camera.bottom = -46;
+  sun.shadow.bias = -0.0008;
+  sun.shadow.normalBias = 0.08;
+  sun.shadow.radius = 3.2;
+  sun.shadow.camera.updateProjectionMatrix();
   scene.add(sun);
   scene.add(sun.target);
 
@@ -229,6 +242,8 @@ export function createDiorama(canvas) {
         gl_Position = projectionMatrix * viewMatrix * world;
       }
     `,
+    transparent: true,
+    depthWrite: false,
     fragmentShader: `
       varying vec3 vWorld;
       uniform vec3 uPage;
@@ -250,12 +265,11 @@ export function createDiorama(canvas) {
         }
         float contact = smoothstep(3.2, -0.2, boxSdf(p, vec2(30.6)));
         float k = clamp(shadow * 0.62 + contact * contact * 0.34, 0.0, 0.85);
-        vec3 col = mix(uPage, uShade, k);
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = vec4(uShade, k);
       }
     `,
   });
-  const page = new THREE.Mesh(new THREE.PlaneGeometry(420, 420), pageMat);
+  const page = new THREE.Mesh(new THREE.PlaneGeometry(92, 92), pageMat);
   page.rotation.x = -Math.PI / 2;
   page.position.y = -2.35;
   scene.add(page);
@@ -286,15 +300,26 @@ export function createDiorama(canvas) {
       uWet: { value: 0 },
     },
     vertexShader: `
+      #include <common>
+      #include <shadowmap_pars_vertex>
       varying vec2 vUv;
       varying vec3 vNormalW;
       void main() {
         vUv = uv;
         vNormalW = normalize(mat3(modelMatrix) * normal);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec3 transformed = position;
+        vec3 transformedNormal = normalize(normalMatrix * normal);
+        vec4 worldPosition = modelMatrix * vec4(transformed, 1.0);
+        vec4 mvPosition = viewMatrix * worldPosition;
+        #include <shadowmap_vertex>
+        gl_Position = projectionMatrix * mvPosition;
       }
     `,
     fragmentShader: `
+      #include <common>
+      uniform bool receiveShadow;
+      #include <shadowmap_pars_fragment>
+      #include <shadowmask_pars_fragment>
       varying vec2 vUv;
       varying vec3 vNormalW;
       uniform sampler2D uMap;
@@ -302,7 +327,7 @@ export function createDiorama(canvas) {
       void main() {
         vec3 albedo = texture2D(uMap, vUv).rgb;
         albedo *= 1.0 - uWet * 0.22;
-        vec3 col = paperLight(paperGrain(albedo, vUv * 60.0), normalize(vNormalW), 0.96);
+        vec3 col = paperLight(paperGrain(albedo, vUv * 60.0), normalize(vNormalW), 0.96, mix(0.55, 1.0, getShadowMask()));
         col = mix(col, albedo * vec3(0.42, 0.50, 0.62) + col * 0.55, uNight * 0.55);
         gl_FragColor = vec4(finish(col), 1.0);
       }
@@ -347,6 +372,8 @@ export function createDiorama(canvas) {
       uWet: { value: 0 },
     },
     vertexShader: `
+      #include <common>
+      #include <shadowmap_pars_vertex>
       attribute float aAlong;
       attribute float aHeight;
       attribute float aKind;
@@ -361,13 +388,21 @@ export function createDiorama(canvas) {
         vAlong = aAlong;
         vHeight = aHeight;
         vKind = aKind;
-        vec4 world = modelMatrix * vec4(position, 1.0);
-        vWorld = world.xyz;
+        vec3 transformed = position;
+        vec3 transformedNormal = normalize(normalMatrix * normal);
+        vec4 worldPosition = modelMatrix * vec4(transformed, 1.0);
+        vec4 mvPosition = viewMatrix * worldPosition;
+        vWorld = worldPosition.xyz;
         vNormalW = normalize(mat3(modelMatrix) * normal);
-        gl_Position = projectionMatrix * viewMatrix * world;
+        #include <shadowmap_vertex>
+        gl_Position = projectionMatrix * mvPosition;
       }
     `,
     fragmentShader: `
+      #include <common>
+      uniform bool receiveShadow;
+      #include <shadowmap_pars_fragment>
+      #include <shadowmask_pars_fragment>
       varying vec3 vWorld;
       varying vec3 vNormalW;
       varying vec3 vColor;
@@ -378,35 +413,44 @@ export function createDiorama(canvas) {
       void main() {
         vec3 n = normalize(vNormalW);
         vec3 albedo = vColor;
-        float ao = mix(0.6, 1.0, smoothstep(0.0, 0.7, vHeight));
+        float ao = mix(0.58, 1.0, smoothstep(0.0, 0.7, vHeight));
+        float floorH = ${ (5 * V).toFixed(4) };
+        float bay = ${ (5.2 * U).toFixed(4) };
+        float floorCoord = vHeight / floorH;
+        float bayCoord = vAlong / bay;
+        float detail = detailFade(floorCoord) * detailFade(bayCoord);
         if (vKind < 0.5) {
-          float floorH = ${ (5 * V).toFixed(4) };
-          float ft = fract(vHeight / floorH);
-          if (ft > 0.84 && ft < 0.93) albedo = albedo * 1.2 + 0.04;
-          if (ft < 0.16) ao *= 0.7;
-          float bay = ${ (5.2 * U).toFixed(4) };
-          float u = fract(vAlong / bay);
-          float win = step(0.27, u) * step(u, 0.73) * step(0.26, ft) * step(ft, 0.80);
+          float ft = fract(floorCoord);
+          float u = fract(bayCoord);
+          float lineW = max(fwidth(ft), 0.012);
+          float floorLine = 1.0 - smoothstep(0.0, lineW * 1.4, abs(ft - 0.885) - 0.04);
+          albedo = mix(albedo, albedo * 1.18 + 0.035, floorLine * detail);
+          if (ft < 0.16) ao *= mix(1.0, 0.68, detail);
+          float wu = max(fwidth(u), 0.01);
+          float wf = max(fwidth(ft), 0.01);
+          float win = smoothstep(0.27 - wu, 0.27 + wu, u) * (1.0 - smoothstep(0.73 - wu, 0.73 + wu, u));
+          win *= smoothstep(0.26 - wf, 0.26 + wf, ft) * (1.0 - smoothstep(0.80 - wf, 0.80 + wf, ft));
           vec3 pane = mix(albedo * 0.42, vec3(0.50, 0.63, 0.67), 0.55);
-          albedo = mix(albedo, pane, win * 0.38 * (1.0 - uNight * 0.2));
-          float lit = step(hash(vec2(floor(vAlong / bay), floor(vHeight / floorH))), 0.28 + uNight * 0.42);
-          vec3 glow = mix(vec3(1.0, 0.55, 0.18), vec3(1.0, 0.78, 0.38), hash(vWorld.xz));
+          vec3 detailed = mix(albedo, pane, win * 0.42 * (1.0 - uNight * 0.2));
+          vec3 averaged = mix(albedo, pane, 0.22 * (1.0 - uNight * 0.2));
+          albedo = mix(averaged, detailed, detail);
           albedo *= 1.0 - uWet * 0.12;
           albedo += vec3(1.0, 0.72, 0.40) * uNight * exp(-vHeight * 3.4) * 0.18;
         } else {
+          albedo *= 1.12;
           albedo *= 1.0 - uWet * 0.3;
         }
+        float rim = smoothstep(0.02, 0.18, abs(n.y)) * (1.0 - smoothstep(0.55, 0.92, abs(n.y)));
+        albedo += vec3(0.06, 0.05, 0.035) * rim * step(0.5, vKind);
         albedo = paperGrain(albedo, vec2(vAlong, vHeight) * 0.35);
-        vec3 col = paperLight(albedo, n, ao);
+        vec3 col = paperLight(albedo, n, ao, 1.0);
         if (vKind < 0.5) {
-          float floorH = ${ (5 * V).toFixed(4) };
-          float bay = ${ (5.2 * U).toFixed(4) };
-          float ft = fract(vHeight / floorH);
-          float u = fract(vAlong / bay);
+          float ft = fract(floorCoord);
+          float u = fract(bayCoord);
           float win = step(0.27, u) * step(u, 0.73) * step(0.26, ft) * step(ft, 0.80);
-          float lit = step(hash(vec2(floor(vAlong / bay), floor(vHeight / floorH))), 0.22);
+          float lit = step(hash(vec2(floor(bayCoord), floor(floorCoord))), 0.22);
           vec3 glow = mix(vec3(1.0, 0.55, 0.18), vec3(1.0, 0.82, 0.42), hash(vWorld.xz));
-          col += glow * win * lit * uNight * 1.15;
+          col += glow * mix(0.18, win * lit, detail) * uNight * 1.15;
         }
         col = mix(col, col * 1.35 + albedo * 0.22, uNight);
         gl_FragColor = vec4(finish(col), 1.0);
@@ -425,21 +469,36 @@ export function createDiorama(canvas) {
       uWet: { value: 0 },
     },
     vertexShader: `
+      #include <common>
+      #include <shadowmap_pars_vertex>
       varying vec3 vNormalW;
       varying vec3 vColor;
       void main() {
         vColor = color;
-        vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
-        vNormalW = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
-        gl_Position = projectionMatrix * viewMatrix * world;
+        vec3 transformed = position;
+        vec3 transformedNormal = normal;
+        #ifdef USE_INSTANCING
+          transformed = (instanceMatrix * vec4(transformed, 1.0)).xyz;
+          transformedNormal = mat3(instanceMatrix) * transformedNormal;
+        #endif
+        vNormalW = normalize(mat3(modelMatrix) * transformedNormal);
+        transformedNormal = normalize(normalMatrix * transformedNormal);
+        vec4 worldPosition = modelMatrix * vec4(transformed, 1.0);
+        vec4 mvPosition = viewMatrix * worldPosition;
+        #include <shadowmap_vertex>
+        gl_Position = projectionMatrix * mvPosition;
       }
     `,
     fragmentShader: `
+      #include <common>
+      uniform bool receiveShadow;
+      #include <shadowmap_pars_fragment>
+      #include <shadowmask_pars_fragment>
       varying vec3 vNormalW;
       varying vec3 vColor;
       ${PAPER_LIGHT}
       void main() {
-        vec3 col = paperLight(paperGrain(vColor, vNormalW.xy * 8.0), normalize(vNormalW), 0.9);
+        vec3 col = paperLight(paperGrain(vColor, vNormalW.xy * 8.0), normalize(vNormalW), 0.9, getShadowMask());
         gl_FragColor = vec4(finish(col), 1.0);
       }
     `,
@@ -456,7 +515,7 @@ export function createDiorama(canvas) {
   }
 
   function paintGround(model, look) {
-    const size = 1024;
+    const size = 2048;
     const cnv = document.createElement("canvas");
     cnv.width = size;
     cnv.height = size;
@@ -506,7 +565,11 @@ export function createDiorama(canvas) {
     if (groundTexture) groundTexture.dispose();
     groundTexture = new THREE.CanvasTexture(cnv);
     groundTexture.colorSpace = THREE.SRGBColorSpace;
-    groundTexture.anisotropy = 4;
+    groundTexture.generateMipmaps = true;
+    groundTexture.minFilter = THREE.LinearMipmapLinearFilter;
+    groundTexture.magFilter = THREE.LinearFilter;
+    groundTexture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    groundTexture.needsUpdate = true;
     groundMat.uniforms.uMap.value = groundTexture;
   }
 
@@ -538,9 +601,25 @@ export function createDiorama(canvas) {
     return pts;
   }
 
-  function pushTri(buf, a, b, c, color, alongA, alongB, alongC, hA, hB, hC, kind) {
-    const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).normalize();
-    for (const [p, along, h] of [[a, alongA, hA], [b, alongB, hB], [c, alongC, hC]]) {
+  function pushTri(buf, a, b, c, color, alongA, alongB, alongC, hA, hB, hC, kind, hint) {
+    let bb = b;
+    let cc = c;
+    let alongB2 = alongB;
+    let alongC2 = alongC;
+    let hB2 = hB;
+    let hC2 = hC;
+    let n = new THREE.Vector3().subVectors(bb, a).cross(new THREE.Vector3().subVectors(cc, a));
+    if (hint && n.dot(hint) < 0) {
+      bb = c;
+      cc = b;
+      alongB2 = alongC;
+      alongC2 = alongB;
+      hB2 = hC;
+      hC2 = hB;
+      n = new THREE.Vector3().subVectors(bb, a).cross(new THREE.Vector3().subVectors(cc, a));
+    }
+    n.normalize();
+    for (const [p, along, h] of [[a, alongA, hA], [bb, alongB2, hB2], [cc, alongC2, hC2]]) {
       buf.pos.push(p.x, p.y, p.z);
       buf.nor.push(n.x, n.y, n.z);
       buf.col.push(color.r, color.g, color.b);
@@ -550,7 +629,18 @@ export function createDiorama(canvas) {
     }
   }
 
+  function ringCentroid(pts) {
+    let x = 0;
+    let z = 0;
+    for (const p of pts) {
+      x += p.x;
+      z += p.z;
+    }
+    return { x: x / pts.length, z: z / pts.length };
+  }
+
   function addWalls(buf, pts, y0, y1, color) {
+    const center = ringCentroid(pts);
     let along = 0;
     for (let i = 0; i < pts.length; i++) {
       const a = pts[i];
@@ -560,8 +650,9 @@ export function createDiorama(canvas) {
       const p1 = new THREE.Vector3(b.x, y0, b.z);
       const p2 = new THREE.Vector3(b.x, y1, b.z);
       const p3 = new THREE.Vector3(a.x, y1, a.z);
-      pushTri(buf, p0, p1, p2, color, along, along + len, along + len, 0, 0, y1 - y0, 0);
-      pushTri(buf, p0, p2, p3, color, along, along + len, along, 0, y1 - y0, y1 - y0, 0);
+      const outward = new THREE.Vector3((a.x + b.x) * 0.5 - center.x, 0, (a.z + b.z) * 0.5 - center.z);
+      pushTri(buf, p0, p1, p2, color, along, along + len, along + len, 0, 0, y1 - y0, 0, outward);
+      pushTri(buf, p0, p2, p3, color, along, along + len, along, 0, y1 - y0, y1 - y0, 0, outward);
       along += len;
     }
   }
@@ -579,7 +670,7 @@ export function createDiorama(canvas) {
       const a = new THREE.Vector3(pts[ia].x, y, pts[ia].z);
       const b = new THREE.Vector3(pts[ib].x, y, pts[ib].z);
       const c = new THREE.Vector3(pts[ic].x, y, pts[ic].z);
-      pushTri(buf, a, b, c, color, 0, 0, 0, y, y, y, kind);
+      pushTri(buf, a, b, c, color, 0, 0, 0, y, y, y, kind, new THREE.Vector3(0, 1, 0));
     }
   }
 
@@ -601,10 +692,22 @@ export function createDiorama(canvas) {
 
   function addRoofPlate(buf, pts, y, thick, color) {
     addWalls(buf, pts, y, y + thick, color);
-    addCap(buf, pts, y + thick, color, 1);
+    addCap(buf, pts, y + thick, color.clone().multiplyScalar(1.08), 1);
+  }
+
+  function addBox(buf, cx, cz, y, w, d, h, color) {
+    const pts = [
+      { x: cx - w / 2, z: cz - d / 2 },
+      { x: cx + w / 2, z: cz - d / 2 },
+      { x: cx + w / 2, z: cz + d / 2 },
+      { x: cx - w / 2, z: cz + d / 2 },
+    ];
+    addWalls(buf, pts, y, y + h, color);
+    addCap(buf, pts, y + h, color.clone().multiplyScalar(1.1), 1);
   }
 
   function addBuilding(buf, building, look) {
+    if (isCardboardSliver(building.rings[0])) return;
     const pts = orient(building.rings[0]);
     if (pts.length < 3) return;
     const area = Math.abs(ringArea([...pts, pts[0]])) / (U * U);
@@ -613,13 +716,23 @@ export function createDiorama(canvas) {
     const wallHex = (tall ? look.towers : look.walls)[Math.floor(hash2(pts[0].x, pts[0].z, 2) * (tall ? look.towers.length : look.walls.length))];
     const wall = new THREE.Color(wallHex).multiplyScalar(0.94 + hash2(pts[0].x, pts[0].z, 4) * 0.12);
     const roofHex = look.roofs[Math.floor(hash2(pts[0].x, pts[0].z, 5) * look.roofs.length)];
-    const roof = new THREE.Color(roofHex);
+    const roof = new THREE.Color(roofHex).multiplyScalar(1.08);
     const y0 = GROUND_Y;
     const y1 = y0 + hM * V;
-    addWalls(buf, pts, y0, y1, wall);
+    const holes = building.rings.length > 1;
+    const setback = !holes && hM > 68 && area > 380;
+    const shaftY = setback ? y0 + (y1 - y0) * 0.7 : y1;
+    addWalls(buf, pts, y0, shaftY, wall);
     for (let h = 1; h < building.rings.length; h++) {
       const hole = orient(building.rings[h]).reverse();
       addWalls(buf, hole, y0, y1, wall);
+    }
+    let roofPts = pts;
+    let roofY = y1;
+    if (setback) {
+      addRoofPlate(buf, pts, shaftY, 0.06, roof.clone().multiplyScalar(0.92));
+      roofPts = insetRing(pts, Math.min(0.42, 0.12 + Math.sqrt(area) * U * 0.8));
+      addWalls(buf, roofPts, shaftY, y1, wall.clone().multiplyScalar(1.04));
     }
     const small = area < 420 && hM < 16;
     const mid = area < 1500 && hM < 30;
@@ -628,18 +741,37 @@ export function createDiorama(canvas) {
     if (pitched) {
       const rise = Math.min(7, 2 + Math.sqrt(area) * 0.13) * V * 1.15;
       const tile = new THREE.Color(look.tile[Math.floor(r * look.tile.length)]);
-      let ring = pts;
+      let ring = roofPts;
       for (let s = 0; s < 4; s++) {
         const t = (s + 1) / 4;
         ring = insetRing(ring, 0.18 + t * 0.22);
-        addRoofPlate(buf, ring, y1 + rise * t * 0.72, 0.05, tile);
+        addRoofPlate(buf, ring, roofY + rise * t * 0.72, 0.05, tile);
       }
     } else {
-      const slab = Math.min(5 * V * 0.3, hM * V * 0.25);
-      addRoofPlate(buf, pts, y1, Math.max(0.04, slab), roof);
+      const slab = Math.max(0.07, Math.min(5 * V * 0.38, hM * V * 0.28));
+      addRoofPlate(buf, roofPts, roofY, slab, roof);
       if (area > 180) {
-        const inset = insetRing(pts, Math.min(0.18, 0.08 * Math.sqrt(area) * U * 8));
-        addCap(buf, inset, y1 + slab + 0.01, roof.clone().multiplyScalar(0.86), 1);
+        const inset = insetRing(roofPts, Math.min(0.22, 0.1 * Math.sqrt(area) * U * 8));
+        addCap(buf, inset, roofY + slab + 0.012, roof.clone().multiplyScalar(0.9), 1);
+      }
+      if (hM > 36 && area > 220) {
+        const boxes = 1 + Math.floor(hash2(pts[0].x, pts[0].z, 11) * 2.4);
+        let cx = 0;
+        let cz = 0;
+        for (const p of roofPts) {
+          cx += p.x;
+          cz += p.z;
+        }
+        cx /= roofPts.length;
+        cz /= roofPts.length;
+        for (let i = 0; i < boxes; i++) {
+          const ox = (hash2(pts[0].x, pts[0].z, 12 + i) - 0.5) * Math.sqrt(area) * U * 0.28;
+          const oz = (hash2(pts[0].x, pts[0].z, 16 + i) - 0.5) * Math.sqrt(area) * U * 0.28;
+          const bw = 0.18 + hash2(pts[0].x, pts[0].z, 20 + i) * 0.22;
+          const bd = 0.16 + hash2(pts[0].x, pts[0].z, 24 + i) * 0.2;
+          const bh = 0.08 + hash2(pts[0].x, pts[0].z, 28 + i) * 0.12;
+          addBox(buf, cx + ox, cz + oz, roofY + slab, bw, bd, bh, roof.clone().multiplyScalar(0.78));
+        }
       }
     }
   }
@@ -733,7 +865,7 @@ export function createDiorama(canvas) {
     if (!buf.pos.length) return;
     const mesh = new THREE.Mesh(geometryFromBuf(buf), buildingMat);
     mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    mesh.receiveShadow = false;
     city.add(mesh);
   }
 
@@ -801,9 +933,12 @@ export function createDiorama(canvas) {
     pageMat.uniforms.uPage.value.copy(page);
     pageMat.uniforms.uShade.value.copy(shade);
     const el = THREE.MathUtils.degToRad(look.sunEl);
-    const az = cam.az + (state.time === "night" ? 2.1 : -0.9);
+    const az = state.time === "night" ? 2.35 : 0.92;
     const sunDir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize();
     sun.position.copy(sunDir.clone().multiplyScalar(90));
+    sun.target.position.set(0, 0, 0);
+    sun.shadow.camera.updateProjectionMatrix();
+    renderer.setClearColor(page, 1);
     sun.color.set(look.sun);
     sun.intensity = sunI;
     const sunColor = new THREE.Color(look.sun).multiplyScalar(sunI);
@@ -882,6 +1017,7 @@ export function createDiorama(canvas) {
   function resize() {
     const w = canvas.clientWidth || window.innerWidth;
     const h = canvas.clientHeight || window.innerHeight;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, h, false);
     fitCamera();
   }

@@ -7,7 +7,9 @@ const FETCH_METERS = 2400;
 const PLINTH_LIMIT = 0.992;
 const CLIP_HALF_SCALE = 0.996;
 const MIN_AREA_M2 = 14;
+const MIN_WIDTH_M = 2.5;
 const SIMPLIFY_M = 0.5;
+const CACHE_PREFIX = "rent-osm-v6:";
 
 export const ICONIC = {
   tokyo: { lat: 35.6895, lon: 139.6917 },
@@ -33,7 +35,6 @@ const CITY_CENTERS = {
 };
 
 const TILEJSON_URL = "https://tiles.openfreemap.org/planet";
-const CACHE_PREFIX = "rent-osm-v4:";
 const memory = new Map();
 const inflight = new Map();
 const photonCache = new Map();
@@ -181,6 +182,40 @@ function ringArea(ring) {
     area += a.x * b.y - b.x * a.y;
   }
   return Math.abs(area) / 2;
+}
+
+export function ringExtents(ring) {
+  const n = ring.length - (samePoint(ring[0], ring[ring.length - 1]) ? 1 : 0);
+  let minW = Infinity;
+  let maxW = 0;
+  for (let i = 0; i < n; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % n];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) continue;
+    const nx = -dy / len;
+    const ny = dx / len;
+    let minP = Infinity;
+    let maxP = -Infinity;
+    for (let j = 0; j < n; j++) {
+      const p = ring[j].x * nx + ring[j].y * ny;
+      if (p < minP) minP = p;
+      if (p > maxP) maxP = p;
+    }
+    const width = maxP - minP;
+    if (width < minW) minW = width;
+    if (width > maxW) maxW = width;
+  }
+  if (!Number.isFinite(minW)) return { min: 0, max: 0 };
+  return { min: minW, max: maxW };
+}
+
+export function isCardboardSliver(ring) {
+  const { min, max } = ringExtents(ring);
+  if (min < MIN_WIDTH_M) return true;
+  return min < 5.2 && max / Math.max(min, 1e-6) > 8;
 }
 
 function simplifyRing(ring, tolerance) {
@@ -343,7 +378,7 @@ function collectFromTile(tile, spec, originLat, originLon, half, bag) {
       const c0 = centroid(rings[0]);
       if (Math.abs(c0.x) > half + 40 || Math.abs(c0.y) > half + 40) continue;
       const area = ringArea(rings[0]);
-      if (area < MIN_AREA_M2) continue;
+      if (area < MIN_AREA_M2 || isCardboardSliver(rings[0])) continue;
       const c = centroid(rings[0]);
       const rawHeight = Number(feature.properties.render_height);
       const minHeight = Number(feature.properties.render_min_height) || 0;
@@ -474,7 +509,7 @@ function clipBuilding(building, half) {
     if (i > 0 && ringArea(clipped) < 30) continue;
     rings.push(clipped);
   }
-  if (!rings.length || ringArea(rings[0]) < MIN_AREA_M2) return null;
+  if (!rings.length || ringArea(rings[0]) < MIN_AREA_M2 || isCardboardSliver(rings[0])) return null;
   const c = centroid(rings[0]);
   return {
     rings,
