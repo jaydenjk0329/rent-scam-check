@@ -1,0 +1,7 @@
+node_modules
+dist
+scripts/.cache
+.DS_Store
+*.log
+trailer/build
+trailer/*.mp4

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Are you getting scammed on rent?</title>
+    <meta name="description" content="Type your ZIP and your rent. Your actual neighborhood pops up in paper, then stretches as far as your landlord did." />
+    <meta name="theme-color" content="#b0d1dc" />
+    <link rel="canonical" href="%SITE_URL%/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="%SITE_URL%/" />
+    <meta property="og:title" content="Are you getting scammed on rent?" />
+    <meta property="og:description" content="Type your ZIP and your rent. Watch your actual neighborhood stretch as far as your landlord did." />
+    <meta property="og:image" content="%SITE_URL%/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A paper model of a neighborhood, stretched tall, with hundred-dollar bills flying out of it." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="%SITE_URL%/og.jpg" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='5' fill='%2316130f'/><rect x='3' y='3' width='26' height='26' rx='2' fill='none' stroke='%23fbf6ea' stroke-width='1.4'/><path d='M9 25V14h4v11zM14.5 25V7h4v18zM20 25V17h3.5v8z' fill='%23ff4b26'/></svg>" />
+    <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin />
+    <link rel="preload" href="/data/rents.json" as="fetch" crossorigin />
+  </head>
+  <body data-phase="ask">
+    <canvas id="stage" aria-label="A paper model of the neighborhood. Drag to turn it, scroll or pinch to zoom."></canvas>
+
+    <div class="slap" id="slap" aria-hidden="true"><b id="slapText"></b></div>
+    <p class="caption" id="caption"></p>
+
+    <div class="tools">
+      <button type="button" id="sky" aria-label="Change the sky. Now: day">Day</button>
+      <button type="button" id="mute" aria-pressed="false">Sound on</button>
+    </div>
+
+    <main class="sign" id="sign">
+      <form id="ask" novalidate>
+        <p class="friend" id="friend" hidden></p>
+        <h1><span>Are you getting</span> <strong>Scammed</strong> <span>on rent?</span></h1>
+        <div class="blank">
+          <label class="field">
+            <span>ZIP code</span>
+            <input id="zip" name="zip" inputmode="numeric" maxlength="5" autocomplete="postal-code" placeholder="_____" aria-describedby="where" />
+            <em id="where">Where you live</em>
+          </label>
+          <label class="field">
+            <span>Rent a month</span>
+            <span class="money"><i aria-hidden="true">$</i><input id="rent" name="rent" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="_____" aria-describedby="rentNote" /></span>
+            <em id="rentNote">The whole place</em>
+          </label>
+          <fieldset id="beds">
+            <legend>Bedrooms</legend>
+            <label><input type="radio" name="br" value="0" /><span>Studio</span></label>
+            <label><input type="radio" name="br" value="1" checked /><span>1</span></label>
+            <label><input type="radio" name="br" value="2" /><span>2</span></label>
+            <label><input type="radio" name="br" value="3" /><span>3+</span></label>
+          </fieldset>
+        </div>
+        <button class="go" type="submit">Tell me the truth</button>
+        <p class="fine">No login. Your rent stays in your browser. <button type="button" id="example" class="link">Try someone else's rent</button></p>
+      </form>
+
+      <section id="result" hidden aria-label="Your result">
+        <p class="who" id="who"></p>
+        <p class="score"><b id="score">0</b><span>/100</span><em id="tier"></em></p>
+        <div class="meter">
+          <input id="slide" type="range" min="0.5" max="2.5" step="0.005" aria-label="Drag to change the monthly rent" />
+          <p class="ends"><span>Steal</span><span class="mid">Typical <b id="typical"></b></span><span>Scam</span></p>
+        </div>
+        <div class="after" id="after">
+          <p class="delta" id="delta"></p>
+          <p class="annual" id="annual"></p>
+          <p class="roast" id="roast"></p>
+          <p class="versus" id="versus" hidden></p>
+          <div class="share">
+            <button type="button" class="go" id="post">Post it on X</button>
+            <button type="button" id="clip">Save video</button>
+            <button type="button" id="card">Save picture</button>
+            <button type="button" id="dare">Dare a friend</button>
+          </div>
+          <p class="fact" id="reach"></p>
+          <p class="fact" id="hatch" hidden></p>
+          <div class="abroad">
+            <p>Same rent, somewhere else</p>
+            <div id="abroad"></div>
+          </div>
+          <p class="fine"><button type="button" class="link" id="again">Check another rent</button> <button type="button" class="link" id="how">How this works</button></p>
+        </div>
+      </section>
+      <p class="sr" id="say" role="status"></p>
+    </main>
+
+    <div class="toast" id="toast" role="status"></div>
+
+    <div class="film" id="film" hidden>
+      <canvas id="filmStage" width="1080" height="1350"></canvas>
+      <p id="filmNote" role="status">Filming your block. Ten seconds, keep this tab open.</p>
+      <div class="ready" id="filmReady" hidden>
+        <button type="button" class="go" id="filmShare">Save or share it</button>
+        <button type="button" class="link" id="filmClose">Close</button>
+      </div>
+    </div>
+
+    <dialog id="about">
+      <h2>How this works</h2>
+      <p>Your score compares your rent with the typical rent for the same number of bedrooms in your ZIP. Typical scores 50. Double scores 100. Half scores 0.</p>
+      <p id="basis"></p>
+      <p>Buildings are drawn at your rent divided by the typical rent, so paying 40% over makes them 40% taller. Every bill in the air is $100 a year above or below typical.</p>
+      <p>The model is real: footprints, streets, water and parks come from OpenStreetMap for the 1.5 miles around your ZIP's center. Where nobody has recorded a building's height, we estimate it. Where a residential street has no houses recorded, we sketch some in. Colors are ours.</p>
+      <p>It can't see your view, your dishwasher or your roommate. It's a gut check, not an appraisal.</p>
+      <details><summary>Every source</summary><ul id="sources"></ul></details>
+      <form method="dialog"><button class="go">Close</button></form>
+    </dialog>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
