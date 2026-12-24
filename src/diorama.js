@@ -479,6 +479,7 @@ export function createDiorama(canvas) {
       }
     `,
     vertexColors: true,
+    side: THREE.FrontSide,
   });
 
   const treeMat = new THREE.ShaderMaterial({
@@ -627,11 +628,15 @@ export function createDiorama(canvas) {
     return area / 2;
   }
 
+  function orientPts(pts) {
+    const out = pts.map((p) => ({ x: p.x, z: p.z }));
+    if (out.length > 1 && out[0].x === out[out.length - 1].x && out[0].z === out[out.length - 1].z) out.pop();
+    if (out.length >= 3 && ringArea([...out, out[0]]) < 0) out.reverse();
+    return out;
+  }
+
   function orient(ring) {
-    const pts = ring.map(toScene);
-    if (pts.length > 1 && pts[0].x === pts[pts.length - 1].x && pts[0].z === pts[pts.length - 1].z) pts.pop();
-    if (ringArea([...pts, pts[0]]) < 0) pts.reverse();
-    return pts;
+    return orientPts(ring.map(toScene));
   }
 
   function pushTri(buf, a, b, c, color, alongA, alongB, alongC, hA, hB, hC, kind, hint) {
@@ -662,28 +667,19 @@ export function createDiorama(canvas) {
     }
   }
 
-  function ringCentroid(pts) {
-    let x = 0;
-    let z = 0;
-    for (const p of pts) {
-      x += p.x;
-      z += p.z;
-    }
-    return { x: x / pts.length, z: z / pts.length };
-  }
-
-  function addWalls(buf, pts, y0, y1, color) {
-    const center = ringCentroid(pts);
+  function addWalls(buf, pts, y0, y1, color, outwardSign = 1) {
+    if (pts.length < 3 || !(y1 > y0)) return;
     let along = 0;
     for (let i = 0; i < pts.length; i++) {
       const a = pts[i];
       const b = pts[(i + 1) % pts.length];
       const len = Math.hypot(b.x - a.x, b.z - a.z);
+      if (len < 1e-6) continue;
       const p0 = new THREE.Vector3(a.x, y0, a.z);
       const p1 = new THREE.Vector3(b.x, y0, b.z);
       const p2 = new THREE.Vector3(b.x, y1, b.z);
       const p3 = new THREE.Vector3(a.x, y1, a.z);
-      const outward = new THREE.Vector3((a.x + b.x) * 0.5 - center.x, 0, (a.z + b.z) * 0.5 - center.z);
+      const outward = new THREE.Vector3((b.z - a.z) * outwardSign, 0, -(b.x - a.x) * outwardSign);
       pushTri(buf, p0, p1, p2, color, along, along + len, along + len, 0, 0, y1 - y0, 0, outward);
       pushTri(buf, p0, p2, p3, color, along, along + len, along, 0, y1 - y0, y1 - y0, 0, outward);
       along += len;
@@ -691,8 +687,9 @@ export function createDiorama(canvas) {
   }
 
   function addCap(buf, pts, y, color, kind = 1) {
-    if (pts.length < 3) return;
-    const contour = pts.map((p) => new THREE.Vector2(p.x, p.z));
+    const ring = orientPts(pts);
+    if (ring.length < 3) return;
+    const contour = ring.map((p) => new THREE.Vector2(p.x, p.z));
     let faces = [];
     try {
       faces = THREE.ShapeUtils.triangulateShape(contour, []);
@@ -700,9 +697,9 @@ export function createDiorama(canvas) {
       return;
     }
     for (const [ia, ib, ic] of faces) {
-      const a = new THREE.Vector3(pts[ia].x, y, pts[ia].z);
-      const b = new THREE.Vector3(pts[ib].x, y, pts[ib].z);
-      const c = new THREE.Vector3(pts[ic].x, y, pts[ic].z);
+      const a = new THREE.Vector3(ring[ia].x, y, ring[ia].z);
+      const b = new THREE.Vector3(ring[ib].x, y, ring[ib].z);
+      const c = new THREE.Vector3(ring[ic].x, y, ring[ic].z);
       pushTri(buf, a, b, c, color, 0, 0, 0, y, y, y, kind, new THREE.Vector3(0, 1, 0));
     }
   }
@@ -734,15 +731,18 @@ export function createDiorama(canvas) {
       const n = n1.add(n2).normalize();
       out.push({ x: cur.x - n.x * amount, z: cur.z - n.y * amount });
     }
+    const oriented = orientPts(out);
     const before = Math.abs(ringArea([...pts, pts[0]]));
-    const after = Math.abs(ringArea([...out, out[0]]));
+    const after = Math.abs(ringArea([...oriented, oriented[0]]));
     if (!(after > before * 0.18) || after >= before) return null;
-    return out;
+    return oriented;
   }
 
   function addRoofPlate(buf, pts, y, thick, color) {
-    addWalls(buf, pts, y, y + thick, color);
-    addCap(buf, pts, y + thick, color.clone().multiplyScalar(1.08), 1);
+    const ring = orientPts(pts);
+    if (ring.length < 3) return;
+    addWalls(buf, ring, y, y + thick, color);
+    addCap(buf, ring, y + thick, color.clone().multiplyScalar(1.08), 1);
   }
 
   function addBox(buf, cx, cz, y, w, d, h, color) {
@@ -752,8 +752,9 @@ export function createDiorama(canvas) {
       { x: cx + w / 2, z: cz + d / 2 },
       { x: cx - w / 2, z: cz + d / 2 },
     ];
-    addWalls(buf, pts, y, y + h, color);
-    addCap(buf, pts, y + h, color.clone().multiplyScalar(1.1), 1);
+    const ring = orientPts(pts);
+    addWalls(buf, ring, y, y + h, color);
+    addCap(buf, ring, y + h, color.clone().multiplyScalar(1.1), 1);
   }
 
   function addBuilding(buf, building, look) {
@@ -761,6 +762,7 @@ export function createDiorama(canvas) {
     const pts = orient(building.rings[0]);
     if (pts.length < 3) return;
     const area = Math.abs(ringArea([...pts, pts[0]])) / (U * U);
+    if (!(area > 0)) return;
     const hM = Math.max(9, building.height || 14);
     const tall = hM > 42;
     const wallHex = (tall ? look.towers : look.walls)[Math.floor(hash2(pts[0].x, pts[0].z, 2) * (tall ? look.towers.length : look.walls.length))];
@@ -769,30 +771,19 @@ export function createDiorama(canvas) {
     const roof = new THREE.Color(roofHex).multiplyScalar(1.08);
     const y0 = GROUND_Y;
     const y1 = Math.max(y0 + 9 * V, GROUND_Y + hM * V);
-    const holes = building.rings.length > 1;
-    const setback = !holes && hM > 68 && area > 380;
-    const shaftY = setback ? y0 + (y1 - y0) * 0.7 : y1;
-    addWalls(buf, pts, y0, shaftY, wall);
+    addWalls(buf, pts, y0, y1, wall);
     for (let h = 1; h < building.rings.length; h++) {
       const hole = orient(building.rings[h]).reverse();
-      addWalls(buf, hole, y0, y1, wall);
+      addWalls(buf, hole, y0, y1, wall, -1);
     }
-    let roofPts = pts;
-    let roofY = y1;
-    if (setback) {
-      addRoofPlate(buf, pts, shaftY, 0.06, roof.clone().multiplyScalar(0.92));
-      const inset = insetRing(pts, Math.min(footprintSpan(pts) * 0.12, 0.18));
-      if (inset) {
-        roofPts = inset;
-        addWalls(buf, roofPts, shaftY, y1, wall.clone().multiplyScalar(1.04));
-      }
-    }
+    const roofPts = pts;
+    const roofY = y1;
     const small = area < 420 && hM < 16;
     const mid = area < 1500 && hM < 30;
     const r = hash2(pts[0].x, pts[0].z, 8);
     const pitched = look.pitch > 0 && (small ? r < 0.35 + look.pitch * 0.62 : mid && r < look.pitch - 0.25);
     if (pitched) {
-      const span = footprintSpan(roofPts || pts);
+      const span = footprintSpan(roofPts);
       const rise = Math.min(span * 0.38, 2.8 * V * 3.2);
       const tile = new THREE.Color(look.tile[Math.floor(r * look.tile.length)]);
       addRoofPlate(buf, roofPts, roofY, 0.04, tile.clone().multiplyScalar(0.92));
