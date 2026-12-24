@@ -1,29 +1,51 @@
 # Are you getting scammed on rent?
 
-A zero-login rent check. Enter a ZIP, monthly rent, and bedrooms. The page opens on a live isometric miniature city and scores the rent against a local bedroom median.
+Type a ZIP and a rent. The real neighborhood pops up in paper, then stretches as far as the landlord did.
 
-## Data
+- **Your rent is the physics.** Buildings are drawn at rent ÷ typical rent, so 61% over means 61% taller. One bill in the air is $100 a year above (flying off) or below (raining down) typical.
+- **The background is the verdict.** Green, blue, yellow, orange, red.
+- **The score:** 50 is exactly typical, 100 is double, 0 is half.
 
-`scripts/build_data.py` downloads public files and writes `public/data/rents.json`:
-
-- HUD FY2027 Small Area Fair Market Rents
-- HUD FY2027 county/metro Fair Market Rents, for ZIPs outside the SAFMR file
-- Zillow Observed Rent Index (ZIP, all homes) to calibrate HUD rents toward current asking medians
-- GeoNames postal names plus latitude/longitude (Census ZCTA gazetteer when a ZIP has no GeoNames point)
-- Census ZCTA geography for county fallback
-- Tokyo: Tokyo Kantei (Nov 2026), At Home (Nov 2026), Aonissin (Dec 2026), at ¥155/USD
-- Paris: arrêté IDF-2026-06-12-00003 reference rents, converted at the ECB rate of 1.0695 USD per euro on 24 Dec 2026
-
-The baked JSON is committed so the app runs without fetching those sources at request time.
-
-The live diorama fetches OpenFreeMap vector tiles for the active ZIP (or Tokyo / Austin / Paris) and extrudes real OpenStreetMap building footprints, water, parks, and major roads. If a rural tile is sparse or the tiles fail, the procedural miniature stays on screen.
-
-## Develop
+## Run it
 
 ```bash
 npm install
 npm test
-npm run dev
+npm run dev        # http://127.0.0.1:4173
+npm run build      # SITE_URL=https://your.domain npm run build sets the link preview URLs
 ```
 
-Query params: `/?zip=10014&rent=4200&br=1`
+If you move off `rent-scam.apps.grok.bot`, also change `SITE` in `src/poster.js`. It is printed on every saved picture and video.
+
+## Links
+
+State lives in the URL fragment, so a rent never reaches a server.
+
+- `/#60614-4200-1` is a result: ZIP, rent, bedrooms
+- `/#vs=60614-4200-1` is a dare: shows a friend's score, then asks for yours
+- `/?zip=10014&rent=4200&br=1` still opens
+
+## Where things are
+
+| File | Job |
+| --- | --- |
+| `src/main.js` | The flow: ask, count up, slam, play, share |
+| `src/diorama.js` | Scene, light, camera, bills, cars, weather, tilt-shift lens |
+| `src/citygeo.js` | Map footprints to paper buildings and trees |
+| `src/osm.js` | OpenFreeMap tiles, centering on where people live, sketching unmapped homes |
+| `src/score.js` | Score, tiers, verdict copy, page color |
+| `src/insights.js` | National reach and the cheaper ZIP nearby |
+| `src/poster.js`, `src/clip.js` | The 1080×1350 picture and video |
+| `src/sound.js` | Synthesised sound effects |
+| `trailer/` | `npm run trailer` films the running dev server and scores it. Needs Chrome, ffmpeg and numpy |
+
+## Data
+
+`npm run data` downloads public files and writes `public/data/rents.json`, which is committed.
+
+- HUD FY2027 Small Area Fair Market Rents, with county Fair Market Rents as a fallback
+- Zillow Observed Rent Index by ZIP, used to scale HUD rents toward asking rents. ZIPs without it use HUD alone, which sits a little under the median, and the page says so
+- GeoNames and Census for places and coordinates
+- Tokyo Kantei, At Home and Aonissin for Tokyo; the Paris reference-rent order for Paris
+
+Buildings, streets, water and parks are OpenStreetMap data through OpenFreeMap. Heights nobody recorded are estimated. Residential streets with no recorded houses get sketched ones, and the caption says so when that is a large share.

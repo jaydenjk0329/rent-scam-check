@@ -57,8 +57,3 @@ export function cityOffers(data, rent, br) {
     paris: parisOffer(data, rent),
   };
 }
-
-export function purchasingPower(rent, localMedian) {
-  if (!localMedian) return 1;
-  return Math.max(0.45, Math.min(1.8, rent / localMedian));
-}

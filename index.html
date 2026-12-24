@@ -4,107 +4,108 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Are you getting scammed on rent?</title>
-    <meta name="description" content="Enter a ZIP, rent, and bedrooms. See a live miniature city and whether the rent is a steal or a scam." />
+    <meta name="description" content="Type your ZIP and your rent. Your actual neighborhood pops up in paper, then stretches as far as your landlord did." />
+    <meta name="theme-color" content="#b0d1dc" />
+    <link rel="canonical" href="%SITE_URL%/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="%SITE_URL%/" />
     <meta property="og:title" content="Are you getting scammed on rent?" />
-    <meta property="og:image" content="/og.jpg" />
-    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:description" content="Type your ZIP and your rent. Watch your actual neighborhood stretch as far as your landlord did." />
+    <meta property="og:image" content="%SITE_URL%/og.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A paper model of a neighborhood, stretched tall, with hundred-dollar bills flying out of it." />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23e9e6dd'/><rect x='8' y='10' width='6' height='14' fill='%23bf7a5d'/><rect x='16' y='6' width='8' height='18' fill='%23d9b596'/></svg>" />
+    <meta name="twitter:image" content="%SITE_URL%/og.jpg" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='5' fill='%2316130f'/><rect x='3' y='3' width='26' height='26' rx='2' fill='none' stroke='%23fbf6ea' stroke-width='1.4'/><path d='M9 25V14h4v11zM14.5 25V7h4v18zM20 25V17h3.5v8z' fill='%23ff4b26'/></svg>" />
+    <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin />
+    <link rel="preload" href="/data/rents.json" as="fetch" crossorigin />
   </head>
-  <body data-time="day" data-weather="clear">
-    <main id="hero">
-      <header class="topbar">
-        <div class="brand">
-          <p class="eyebrow">ZIP rent check</p>
-          <h1>Are you getting scammed on rent?</h1>
-        </div>
-        <div class="pills" role="group" aria-label="Atmosphere">
-          <div class="pillset" id="weather">
-            <button type="button" data-weather="clear" class="on" aria-label="Clear"><span class="ico" aria-hidden="true">☀</span><span class="lbl">Clear</span></button>
-            <button type="button" data-weather="rain" aria-label="Rainstorm"><span class="ico" aria-hidden="true">🌧</span><span class="lbl">Rain</span></button>
-            <button type="button" data-weather="snow" aria-label="Snow"><span class="ico" aria-hidden="true">❄</span><span class="lbl">Snow</span></button>
-          </div>
-          <div class="pillset" id="tod">
-            <button type="button" data-time="day" class="on" aria-label="Day"><span class="ico" aria-hidden="true">🌤</span><span class="lbl">Day</span></button>
-            <button type="button" data-time="golden" aria-label="Golden Hour"><span class="ico" aria-hidden="true">🌇</span><span class="lbl">Golden</span></button>
-            <button type="button" data-time="night" aria-label="Night"><span class="ico" aria-hidden="true">☾</span><span class="lbl">Night</span></button>
-          </div>
-        </div>
-      </header>
+  <body data-phase="ask">
+    <canvas id="stage" aria-label="A paper model of the neighborhood. Drag to turn it, scroll or pinch to zoom."></canvas>
 
-      <nav class="tabs" id="tabs" aria-label="City swap">
-        <button type="button" data-tab="reality" class="on">Your City</button>
-        <button type="button" data-tab="tokyo">Tokyo</button>
-        <button type="button" data-tab="austin">Austin</button>
-        <button type="button" data-tab="paris">Paris</button>
-      </nav>
+    <div class="slap" id="slap" aria-hidden="true"><b id="slapText"></b></div>
+    <p class="caption" id="caption"></p>
 
-      <div class="stage-wrap">
-        <canvas id="stage" aria-label="Isometric rent diorama"></canvas>
-        <div class="zoom-pill" id="zoomPill" role="group" aria-label="Diorama zoom">
-          <button type="button" id="zoomIn" aria-label="Zoom in">+</button>
-          <button type="button" id="zoomOut" aria-label="Zoom out">−</button>
-          <button type="button" id="zoomReset" hidden>Reset</button>
-        </div>
-        <p class="watermark">@hightechnormie</p>
-        <p class="hint">Drag to tilt · pinch or scroll to zoom</p>
-      </div>
+    <div class="tools">
+      <button type="button" id="sky" aria-label="Change the sky. Now: day">Day</button>
+      <button type="button" id="mute" aria-pressed="false">Sound on</button>
+    </div>
 
-      <aside class="hud" id="hud" aria-live="polite">
-        <p class="hud-kicker" id="place">New York, NY · 10014</p>
-        <p class="score"><span id="score">—</span><small>/100</small></p>
-        <p class="tier" id="tier">Loading the block</p>
-        <p class="delta" id="delta"></p>
-        <p class="annual" id="annual"></p>
-        <p class="verdict" id="verdict"></p>
-        <p class="buys" id="buys"></p>
-        <div class="actions">
-          <button type="button" id="download">Download PNG</button>
-          <button type="button" id="tweet">Post to X</button>
+    <main class="sign" id="sign">
+      <form id="ask" novalidate>
+        <p class="friend" id="friend" hidden></p>
+        <h1><span>Are you getting</span> <strong>Scammed</strong> <span>on rent?</span></h1>
+        <div class="blank">
+          <label class="field">
+            <span>ZIP code</span>
+            <input id="zip" name="zip" inputmode="numeric" maxlength="5" autocomplete="postal-code" placeholder="_____" aria-describedby="where" />
+            <em id="where">Where you live</em>
+          </label>
+          <label class="field">
+            <span>Rent a month</span>
+            <span class="money"><i aria-hidden="true">$</i><input id="rent" name="rent" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="_____" aria-describedby="rentNote" /></span>
+            <em id="rentNote">The whole place</em>
+          </label>
+          <fieldset id="beds">
+            <legend>Bedrooms</legend>
+            <label><input type="radio" name="br" value="0" /><span>Studio</span></label>
+            <label><input type="radio" name="br" value="1" checked /><span>1</span></label>
+            <label><input type="radio" name="br" value="2" /><span>2</span></label>
+            <label><input type="radio" name="br" value="3" /><span>3+</span></label>
+          </fieldset>
         </div>
-      </aside>
-
-      <form class="dock" id="form">
-        <label>
-          <span>ZIP</span>
-          <input id="zip" name="zip" inputmode="numeric" maxlength="5" autocomplete="postal-code" value="10014" />
-          <em id="zipPreview">New York, NY</em>
-        </label>
-        <label>
-          <span>Monthly rent</span>
-          <input id="rent" name="rent" inputmode="numeric" value="4200" />
-        </label>
-        <fieldset>
-          <legend>Bedrooms</legend>
-          <div class="seg" id="beds">
-            <button type="button" data-br="0">Studio</button>
-            <button type="button" data-br="1" class="on">1BR</button>
-            <button type="button" data-br="2">2BR</button>
-            <button type="button" data-br="3">3BR+</button>
-          </div>
-        </fieldset>
-        <div class="chips" id="chips">
-          <button type="button" data-zip="10014" data-rent="4500" data-br="1">NYC West Village $4.5k</button>
-          <button type="button" data-zip="94123" data-rent="3800" data-br="1">SF Marina $3.8k</button>
-          <button type="button" data-zip="90026" data-rent="3100" data-br="1">LA Silver Lake $3.1k</button>
-          <button type="button" data-zip="48104" data-rent="2200" data-br="1">Ann Arbor $2.2k</button>
-          <button type="button" data-zip="89148" data-rent="1800" data-br="1">Las Vegas $1.8k</button>
-        </div>
+        <button class="go" type="submit">Tell me the truth</button>
+        <p class="fine">No login. Your rent stays in your browser. <button type="button" id="example" class="link">Try someone else's rent</button></p>
       </form>
+
+      <section id="result" hidden aria-label="Your result">
+        <p class="who" id="who"></p>
+        <p class="score"><b id="score">0</b><span>/100</span><em id="tier"></em></p>
+        <div class="meter">
+          <input id="slide" type="range" min="0.5" max="2.5" step="0.005" aria-label="Drag to change the monthly rent" />
+          <p class="ends"><span>Steal</span><span class="mid">Typical <b id="typical"></b></span><span>Scam</span></p>
+        </div>
+        <div class="after" id="after">
+          <p class="delta" id="delta"></p>
+          <p class="annual" id="annual"></p>
+          <p class="roast" id="roast"></p>
+          <p class="versus" id="versus" hidden></p>
+          <div class="share">
+            <button type="button" class="go" id="post">Post it on X</button>
+            <button type="button" id="clip">Save video</button>
+            <button type="button" id="card">Save picture</button>
+            <button type="button" id="dare">Dare a friend</button>
+          </div>
+          <p class="fact" id="reach"></p>
+          <p class="fact" id="hatch" hidden></p>
+          <div class="abroad">
+            <p>Same rent, somewhere else</p>
+            <div id="abroad"></div>
+          </div>
+          <p class="fine"><button type="button" class="link" id="again">Check another rent</button> <button type="button" class="link" id="how">How this works</button></p>
+        </div>
+      </section>
+      <p class="sr" id="say" role="status"></p>
     </main>
 
-    <section id="board" class="board">
-      <div class="board-head">
-        <p class="eyebrow">Same rent, four skylines</p>
-        <h2>What this monthly rent buys</h2>
-      </div>
-      <div class="grid" id="grid"></div>
-      <footer>
-        <p id="sources"></p>
-      </footer>
-    </section>
+    <div class="toast" id="toast" role="status"></div>
+
+    <div class="film" id="film" hidden>
+      <canvas id="filmStage" width="1080" height="1350"></canvas>
+      <p>Filming your block. Ten seconds, keep this tab open.</p>
+    </div>
+
+    <dialog id="about">
+      <h2>How this works</h2>
+      <p>Your score compares your rent with the typical rent for the same number of bedrooms in your ZIP. Typical scores 50. Double scores 100. Half scores 0.</p>
+      <p id="basis"></p>
+      <p>Buildings are drawn at your rent divided by the typical rent, so paying 40% over makes them 40% taller. Every bill in the air is $100 a year above or below typical.</p>
+      <p>The model is real: footprints, streets, water and parks come from OpenStreetMap for the 1.5 miles around your ZIP's center. Where nobody has recorded a building's height, we estimate it. Where a residential street has no houses recorded, we sketch some in. Colors are ours.</p>
+      <p>It can't see your view, your dishwasher or your roommate. It's a gut check, not an appraisal.</p>
+      <details><summary>Every source</summary><ul id="sources"></ul></details>
+      <form method="dialog"><button class="go">Close</button></form>
+    </dialog>
 
     <script type="module" src="/src/main.js"></script>
   </body>

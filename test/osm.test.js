@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { lonLatToTile, tileToLonLat, projectLocal, TILE_METERS, isCardboardSliver, ringExtents, isSkippedBuilding, isUntaggedHeight, estimateUntaggedHeight, isElevatedSpan } from "../src/osm.js";
+import { lonLatToTile, tileToLonLat, projectLocal, TILE_METERS, isCardboardSliver, ringExtents, isSkippedBuilding, isUntaggedHeight, estimateUntaggedHeight, isElevatedSpan, sketchHomes } from "../src/osm.js";
 import { classifyRings } from "@mapbox/vector-tile";
 
 test("tile math round-trips West Village", () => {
@@ -114,4 +114,16 @@ test("skips floating skybridges and keeps grounded tower parts", () => {
   assert.equal(isElevatedSpan({ layer: 1, render_height: 18 }, tower, 350), true);
   assert.equal(isElevatedSpan({ render_height: 80, render_min_height: 20 }, tower, 350), false);
   assert.equal(isSkippedBuilding({ brunnel: "bridge", render_height: 14 }, 200), true);
+});
+
+test("sketches homes only along dense, unmapped residential streets", () => {
+  const street = (y) => ({ width: 6, line: [{ x: -290, y }, { x: 290, y }] });
+  const grid = [20, 90, 160, 230].map(street);
+  const homes = sketchHomes({ roads: grid, buildings: [], half: 1200 });
+  assert.ok(homes.length > 60);
+  for (const home of homes) for (const p of home.rings[0]) for (const r of grid) assert.ok(Math.abs(p.y - r.line[0].y) > 8);
+  assert.equal(sketchHomes({ roads: [street(20)], buildings: [], half: 1200 }).length, 0);
+  assert.equal(sketchHomes({ roads: grid.map((r) => ({ ...r, width: 16 })), buildings: [], half: 1200 }).length, 0);
+  const lake = [{ x: -400, y: -400 }, { x: 400, y: -400 }, { x: 400, y: 400 }, { x: -400, y: 400 }];
+  assert.equal(sketchHomes({ roads: grid, buildings: [], water: [lake], half: 1200 }).length, 0);
 });

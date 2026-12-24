@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { scamScore, tierForRatio, verdictFor } from "../src/score.js";
+import { annualLine, billCount, colorForRatio, scamScore, scoreForRatio, tierForRatio, verdictFor } from "../src/score.js";
 
 test("tier boundaries are exact", () => {
   assert.equal(tierForRatio(0.899).id, "steal");
@@ -30,4 +30,25 @@ test("verdicts are deterministic", () => {
   const b = verdictFor({ tierId: "scam", zip: "10014", rent: 6200, br: 1, city: "New York" });
   assert.equal(a, b);
   assert.ok(a.length > 20);
+});
+
+test("a perfectly fair rent scores exactly 50", () => {
+  assert.equal(scoreForRatio(1), 50);
+  assert.equal(scoreForRatio(0.5), 0);
+  assert.equal(scoreForRatio(2), 100);
+});
+
+test("one bill per $100 a year, and the copy agrees", () => {
+  const r = scamScore(4200, 2606);
+  assert.equal(r.annual, 19128);
+  assert.equal(billCount(r.annual), 191);
+  assert.match(annualLine(r), /\$19,128 a year.*191 hundred-dollar bills flying off/);
+  assert.match(annualLine(scamScore(2000, 2000)), /Not one bill/);
+});
+
+test("page colour moves from green to red", () => {
+  const [r0, g0] = colorForRatio(0.5);
+  const [r1, g1] = colorForRatio(3);
+  assert.ok(g0 > r0);
+  assert.ok(r1 > g1);
 });

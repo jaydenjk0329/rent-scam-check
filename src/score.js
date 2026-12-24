@@ -1,41 +1,41 @@
 export const TIERS = [
-  { id: "steal", label: "Steal", minRatio: 0, maxRatio: 0.9 },
-  { id: "fair", label: "Fair Market", minRatio: 0.9, maxRatio: 1.08 },
-  { id: "taxed", label: "Mildly Taxed", minRatio: 1.08, maxRatio: 1.25 },
-  { id: "atm", label: "Landlord's Favorite ATM", minRatio: 1.25, maxRatio: 1.55 },
-  { id: "scam", label: "Certified Rent Scam", minRatio: 1.55, maxRatio: Infinity },
+  { id: "steal", label: "Absolute steal", sign: "Steal" },
+  { id: "fair", label: "Fair rent", sign: "Fair rent" },
+  { id: "taxed", label: "Mildly taxed", sign: "Mildly taxed" },
+  { id: "atm", label: "Landlord's favorite ATM", sign: "Human ATM" },
+  { id: "scam", label: "Certified rent scam", sign: "Rent scam" },
 ];
 
 const VERDICTS = {
   steal: [
+    "Tell no one. Especially not your landlord.",
     "This lease is a clerical error in your favor. Frame it.",
-    "You found the one landlord who has not opened Zillow.",
-    "Steal. The neighborhood group chat will not believe the number.",
-    "Under market, under drama. Enjoy it quietly.",
+    "You found the one landlord who has never opened Zillow.",
+    "Never move. Never get married. Never leave this apartment.",
   ],
   fair: [
-    "Fair market. Boring, legal, and almost suspicious.",
-    "You are paying the going rate. No heist, no miracle.",
-    "The comps shrugged. So should you.",
-    "Market rent. The rare listing that matches the spreadsheet.",
+    "Boring, legal, and almost suspicious.",
+    "You pay the going rate. No heist, no miracle.",
+    "Congratulations on the most normal rent in the city.",
+    "Your landlord is a regular person. Weird.",
   ],
   taxed: [
-    "Mildly taxed. Not a crime scene, just a personality surcharge.",
-    "Close to fair, plus a fee for the privilege of asking.",
-    "The apartment is fine. The markup has a point of view.",
-    "You are not being robbed. You are being lightly invoiced.",
+    "Not a crime scene. More of a personality surcharge.",
+    "You're not being robbed. You're being lightly invoiced.",
+    "That's the “recently renovated” tax. They painted a door.",
+    "Someone wrote “cozy” in the listing and you paid for it.",
   ],
   atm: [
-    "Landlord's favorite ATM. Insert lease, dispense rent.",
-    "This is not housing. This is a subscription with a view.",
-    "The unit is real. The price is a recurring donation.",
-    "You are funding someone's boat payment with impressive consistency.",
+    "You are funding someone's boat, and they named it after themselves.",
+    "This isn't housing. It's a subscription with a shower.",
+    "Your landlord says your name fondly at dinner.",
+    "The unit is real. The price is a donation.",
   ],
   scam: [
-    "Certified rent scam. The ZIP code would like a word.",
-    "This rent needs a lawyer, a spreadsheet, and a group chat.",
-    "Quote-tweet this: the listing is priced like a dare.",
-    "Certified. If the walls could talk, they would ask for a discount.",
+    "Your landlord has a framed photo of you.",
+    "The listing was a dare. You took it.",
+    "Even the broker felt bad. Briefly.",
+    "The mice are paying less and they have the kitchen.",
   ],
 };
 
@@ -47,17 +47,32 @@ export function tierForRatio(ratio) {
   return TIERS[4];
 }
 
-export function scamScore(rent, median) {
-  const safeMedian = Math.max(1, Number(median) || 1);
-  const safeRent = Math.max(0, Number(rent) || 0);
-  const ratio = safeRent / safeMedian;
-  const raw = ((ratio - 0.5) / 1.5) * 100;
-  const score = Math.max(0, Math.min(100, Math.round(raw)));
-  const tier = tierForRatio(ratio);
-  const delta = Math.round(safeRent - safeMedian);
-  const pct = Math.round((ratio - 1) * 100);
-  const annual = delta * 12;
-  return { ratio, score, tier, delta, pct, annual, median: safeMedian, rent: safeRent };
+/** 0 at half the typical rent, 50 at exactly typical, 100 at double. */
+export function scoreForRatio(ratio) {
+  const raw = ratio <= 1 ? (ratio - 0.5) * 100 : 50 + (ratio - 1) * 50;
+  return Math.max(0, Math.min(100, Math.round(raw)));
+}
+
+export function scamScore(rent, typical) {
+  const base = Math.max(1, Number(typical) || 1);
+  const paid = Math.max(0, Number(rent) || 0);
+  const ratio = paid / base;
+  const delta = Math.round(paid - base);
+  return {
+    ratio,
+    score: scoreForRatio(ratio),
+    tier: tierForRatio(ratio),
+    delta,
+    pct: Math.round((ratio - 1) * 100),
+    annual: delta * 12,
+    typical: base,
+    rent: paid,
+  };
+}
+
+/** One bill in the air per $100 a year above or below typical. */
+export function billCount(annual) {
+  return Math.round(Math.abs(annual) / 100);
 }
 
 function hashKey(text) {
@@ -69,30 +84,52 @@ function hashKey(text) {
   return h >>> 0;
 }
 
-export function verdictFor({ tierId, zip, rent, br, city }) {
+export function verdictFor({ tierId, zip, br }) {
   const list = VERDICTS[tierId] || VERDICTS.fair;
-  const idx = hashKey(`${tierId}|${zip}|${rent}|${br}|${city}`) % list.length;
-  const line = list[idx];
-  if (tierId === "scam" && city) {
-    return `${line} ${city} rent has left the chat.`;
-  }
-  if (tierId === "steal" && br === 0) {
-    return `${line} A studio, priced like a rumor.`;
-  }
-  return line;
+  return list[hashKey(`${tierId}|${zip}|${br}`) % list.length];
 }
 
-export function formatDelta(result, place, brLabel) {
-  const sign = result.delta > 0 ? "+" : result.delta < 0 ? "−" : "";
-  const abs = Math.abs(result.delta).toLocaleString("en-US");
-  const pctSign = result.pct > 0 ? "+" : result.pct < 0 ? "−" : "";
-  const pctAbs = Math.abs(result.pct);
-  return `${sign}$${abs}/mo (${pctSign}${pctAbs}%) vs. ${place} ${brLabel} median`;
+const STOPS = [
+  [0.72, [139, 200, 134]],
+  [0.95, [176, 209, 220]],
+  [1.03, [176, 209, 220]],
+  [1.16, [244, 207, 94]],
+  [1.4, [243, 148, 66]],
+  [1.62, [236, 80, 48]],
+];
+
+/** The page colour is the verdict: green, blue, yellow, orange, red. */
+export function colorForRatio(ratio) {
+  if (ratio <= STOPS[0][0]) return STOPS[0][1];
+  for (let i = 1; i < STOPS.length; i++) {
+    const [r1, c1] = STOPS[i];
+    if (ratio > r1) continue;
+    const [r0, c0] = STOPS[i - 1];
+    const t = (ratio - r0) / (r1 - r0);
+    return c0.map((v, k) => Math.round(v + (c1[k] - v) * t));
+  }
+  return STOPS.at(-1)[1];
 }
 
-export function formatAnnual(result) {
-  const abs = Math.abs(result.annual).toLocaleString("en-US");
-  if (result.annual > 0) return `$${abs}/yr over the local median`;
-  if (result.annual < 0) return `$${abs}/yr under the local median`;
-  return "Even with the local median";
+export const usd = (n) => `$${Math.round(Math.abs(n)).toLocaleString("en-US")}`;
+
+export function deltaLine(result) {
+  if (Math.abs(result.pct) < 1) return "Bang on the typical rent here";
+  return `${usd(result.delta)} a month ${result.delta > 0 ? "over" : "under"} typical`;
+}
+
+export function annualLine(result) {
+  const n = billCount(result.annual);
+  if (!n) return "Nothing extra leaves the block. Not one bill in the air.";
+  const bills = `${n.toLocaleString("en-US")} hundred-dollar ${n === 1 ? "bill" : "bills"}`;
+  return result.annual > 0
+    ? `${usd(result.annual)} a year. That's the ${bills} flying off your block.`
+    : `${usd(result.annual)} a year. That's the ${bills} raining on your block.`;
+}
+
+export function stretchLine(result) {
+  if (Math.abs(result.pct) < 2) return "Buildings at normal height. So is your rent.";
+  return result.pct > 0
+    ? `Buildings stretched ${result.pct}% taller, because your rent is ${result.pct}% higher.`
+    : `Buildings squashed ${-result.pct}%, because your rent is ${-result.pct}% lower.`;
 }

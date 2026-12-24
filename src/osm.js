@@ -9,8 +9,10 @@ const CLIP_HALF_SCALE = 0.996;
 const MIN_AREA_M2 = 22;
 const MIN_WIDTH_M = 2.5;
 const SIMPLIFY_M = 0.5;
-const CACHE_PREFIX = "rent-osm-v12:";
-const BUILDING_BUDGET = 1600;
+const SMALL_SCREEN = typeof window !== "undefined" && Math.min(window.innerWidth, window.innerHeight) < 820;
+const BUILDING_BUDGET = SMALL_SCREEN ? 1600 : 3200;
+const SPARSE_BUILDINGS = 60;
+const CACHE_PREFIX = `rent-osm-v14-${SMALL_SCREEN ? "s" : "l"}:`;
 const UNTAGGED_HEIGHT_M = 5;
 const MIN_REAL_HEIGHT_M = 3;
 const SKIP_BUILDING = new Set(["roof", "shed", "garage", "garages", "carport", "hut", "kiosk", "greenhouse", "ruins", "service", "cabin"]);
@@ -633,6 +635,91 @@ function takeBuildings(buildings, half, budget) {
   return kept;
 }
 
+/**
+ * Many suburbs have every street mapped but few houses. Where residential streets are
+ * dense and nothing is recorded beside them, sketch plain homes along the kerb.
+ * The result carries a count so the page can say so.
+ */
+export function sketchHomes({ roads, buildings, water = [], parks = [], half, limit = 1200 }) {
+  const CELL = 24;
+  const key = (x, y) => `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
+  const taken = new Set();
+  const occupy = (ring) => {
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const p of ring) {
+      x0 = Math.min(x0, p.x);
+      y0 = Math.min(y0, p.y);
+      x1 = Math.max(x1, p.x);
+      y1 = Math.max(y1, p.y);
+    }
+    for (let x = x0; x <= x1 + CELL; x += CELL) for (let y = y0; y <= y1 + CELL; y += CELL) taken.add(key(Math.min(x, x1), Math.min(y, y1)));
+  };
+  buildings.forEach((b) => occupy(b.rings[0]));
+
+  const BLOCK = 300;
+  const lengths = new Map();
+  const walk = (visit) => {
+    for (const road of roads) {
+      if (road.width !== ROAD_WIDTH.minor) continue;
+      let carry = 11;
+      for (let i = 1; i < road.line.length; i++) {
+        const a = road.line[i - 1];
+        const b = road.line[i];
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        if (!len) continue;
+        const dx = (b.x - a.x) / len;
+        const dy = (b.y - a.y) / len;
+        for (; carry < len; carry += 23) visit(a.x + dx * carry, a.y + dy * carry, dx, dy);
+        carry -= len;
+      }
+    }
+  };
+  const block = (x, y) => `${Math.floor(x / BLOCK)},${Math.floor(y / BLOCK)}`;
+  walk((x, y) => lengths.set(block(x, y), (lengths.get(block(x, y)) || 0) + 23));
+
+  const nearRoad = new Set();
+  for (const road of roads) {
+    for (let i = 1; i < road.line.length; i++) {
+      const a = road.line[i - 1];
+      const b = road.line[i];
+      const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 5));
+      for (let k = 0; k <= n; k++) nearRoad.add(`${Math.round((a.x + ((b.x - a.x) * k) / n) / 8)},${Math.round((a.y + ((b.y - a.y) * k) / n) / 8)}`);
+    }
+  }
+
+  const inside = (x, y, ring) => {
+    let hit = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const p = ring[i];
+      const q = ring[j];
+      if (p.y > y !== q.y > y && x < ((q.x - p.x) * (y - p.y)) / (q.y - p.y) + p.x) hit = !hit;
+    }
+    return hit;
+  };
+  const homes = [];
+  walk((x, y, dx, dy) => {
+    if ((lengths.get(block(x, y)) || 0) < 420) return;
+    for (const side of [-1, 1]) {
+      const cx = x - dy * 19 * side;
+      const cy = y + dx * 19 * side;
+      if (homes.length >= limit || Math.abs(cx) > half * 0.985 || Math.abs(cy) > half * 0.985) continue;
+      if (taken.has(key(cx, cy)) || nearRoad.has(`${Math.round(cx / 8)},${Math.round(cy / 8)}`)) continue;
+      if ([...water, ...parks].some((ring) => inside(cx, cy, ring))) continue;
+      taken.add(key(cx, cy));
+      const w = 6.5 + hash01(cx, cy) * 2;
+      const d = 5 + hash01(cy, cx) * 1.8;
+      const corner = (u, v) => ({ x: cx + dx * u * w - dy * v * d, y: cy + dy * u * w + dx * v * d });
+      homes.push({
+        rings: [[corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1), corner(-1, -1)]],
+        height: 9 + hash01(cx + 3, cy) * 2,
+        minHeight: 0,
+        area: 4 * w * d,
+      });
+    }
+  });
+  return homes;
+}
+
 function cropBag(bag, half) {
   const clipped = [];
   for (const b of bag.buildings) {
@@ -641,7 +728,8 @@ function cropBag(bag, half) {
   }
   estimateHeights(clipped, half);
   const kept = takeBuildings(clipped, half, BUILDING_BUDGET);
-  const buildings = kept.map((b) => ({
+  const homes = sketchHomes({ roads: bag.roads, buildings: clipped, water: bag.water, parks: bag.parks, half, limit: Math.max(0, BUILDING_BUDGET - kept.length) });
+  const buildings = [...kept, ...homes].map((b) => ({
     rings: b.rings.map(roundRing),
     height: b.height,
     minHeight: b.minHeight,
@@ -659,7 +747,7 @@ function cropBag(bag, half) {
     .map((r) => ({ line: clipLineToSquare(r.line, half), width: r.width }))
     .filter((r) => r.line.length >= 2)
     .map((r) => ({ line: roundRing(r.line), width: r.width }));
-  return { buildings, water, parks, woods, groves, waterways, roads };
+  return { buildings, sketched: homes.length, water, parks, woods, groves, waterways, roads };
 }
 
 function serializeBag(model) {
@@ -668,6 +756,7 @@ function serializeBag(model) {
     lon: model.lon,
     half: model.half,
     sparse: model.sparse,
+    sketched: model.sketched || 0,
     buildings: model.buildings,
     water: model.water,
     waterways: model.waterways,
@@ -684,6 +773,7 @@ function hydrate(model) {
     lon: model.lon,
     half: model.half,
     sparse: Boolean(model.sparse),
+    sketched: model.sketched || 0,
     buildings: model.buildings.map((b) => ({
       rings: b.rings.map(restoreRing),
       height: b.height,
@@ -760,12 +850,35 @@ export async function citySkylineCoords(record) {
   return photonCityCenter(record);
 }
 
-function weakSkyline(model) {
-  if (!model?.buildings?.length) return true;
-  const heights = model.buildings.map((b) => b.height).sort((a, b) => a - b);
-  const p95 = heights[Math.min(heights.length - 1, Math.floor(heights.length * 0.95))] || 0;
-  const tall = model.buildings.filter((b) => b.height >= 40).length;
-  return tall < 8 || p95 < 25;
+/** ZIP centers often land on desert, water or a rail yard. Slide the board toward the homes, at most about a mile. */
+async function loadLivedInPart(record, signal) {
+  let { lat, lon } = record;
+  let model = await loadNeighborhood(lat, lon, { signal });
+  for (let i = 0; i < 2; i++) {
+    const heart = heartOf(model.buildings);
+    if (!heart || Math.hypot(heart.x, heart.y) < 280) break;
+    const nextLat = lat + heart.y / 110540;
+    const nextLon = lon + heart.x / (111320 * Math.cos((lat * Math.PI) / 180));
+    const moved = projectLocal(nextLat, nextLon, record.lat, record.lon);
+    if (Math.hypot(moved.x, moved.y) > 1600) break;
+    const next = await loadNeighborhood(nextLat, nextLon, { signal });
+    if (next.buildings.length < model.buildings.length * 1.1) break;
+    model = next;
+    lat = nextLat;
+    lon = nextLon;
+  }
+  return model;
+}
+
+function heartOf(buildings) {
+  if (buildings.length < 10) return null;
+  let x = 0;
+  let y = 0;
+  for (const b of buildings) {
+    x += b.rings[0][0].x;
+    y += b.rings[0][0].y;
+  }
+  return { x: (x / buildings.length) * 1.6, y: (y / buildings.length) * 1.6 };
 }
 
 export async function loadDioramaModel(tab, record, { signal } = {}) {
@@ -777,20 +890,13 @@ export async function loadDioramaModel(tab, record, { signal } = {}) {
   if (!record || !Number.isFinite(record.lat) || !Number.isFinite(record.lon)) {
     return { lat: 0, lon: 0, half: BOARD_HALF, buildings: [], water: [], waterways: [], parks: [], woods: [], groves: [], roads: [], sparse: true };
   }
-  const local = await loadNeighborhood(record.lat, record.lon, { signal });
-  if (!weakSkyline(local)) return { ...local, drawn: "zip" };
+  const local = await loadLivedInPart(record, signal);
+  // Always draw the ZIP someone typed. Only an almost empty one borrows its town centre, and says so.
+  if (local.buildings.length >= SPARSE_BUILDINGS) return { ...local, drawn: "zip" };
   const skyline = await citySkylineCoords(record);
   if (skyline && (Math.abs(skyline.lat - record.lat) > 0.002 || Math.abs(skyline.lon - record.lon) > 0.002)) {
     const cityModel = await loadNeighborhood(skyline.lat, skyline.lon, { signal });
-    if (cityModel.buildings.length >= 10) return { ...cityModel, drawn: "skyline", skyline };
+    if (cityModel.buildings.length > local.buildings.length) return { ...cityModel, drawn: "town" };
   }
   return { ...local, drawn: "zip" };
-}
-
-export function coordsForTab(tab, record) {
-  if (tab === "tokyo" || tab === "austin" || tab === "paris") return ICONIC[tab];
-  if (record && Number.isFinite(record.lat) && Number.isFinite(record.lon)) {
-    return { lat: record.lat, lon: record.lon };
-  }
-  return null;
 }
