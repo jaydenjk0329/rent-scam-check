@@ -11,7 +11,7 @@ const MIN_WIDTH_M = 2.5;
 const SIMPLIFY_M = 0.5;
 const BUILDING_BUDGET = 3200;
 const SPARSE_BUILDINGS = 60;
-const CACHE_PREFIX = "rent-osm-v15:";
+const CACHE_PREFIX = "rent-osm-v16:";
 const UNTAGGED_HEIGHT_M = 5;
 const MIN_REAL_HEIGHT_M = 3;
 const SKIP_BUILDING = new Set(["roof", "shed", "garage", "garages", "carport", "hut", "kiosk", "greenhouse", "ruins", "service", "cabin"]);
@@ -701,7 +701,7 @@ export function sketchHomes({ roads, buildings, water = [], parks = [], half, li
     for (const side of [-1, 1]) {
       const cx = x - dy * 19 * side;
       const cy = y + dx * 19 * side;
-      if (homes.length >= limit || Math.abs(cx) > half * 0.985 || Math.abs(cy) > half * 0.985) continue;
+      if (Math.abs(cx) > half * 0.985 || Math.abs(cy) > half * 0.985) continue;
       if (taken.has(key(cx, cy)) || nearRoad.has(`${Math.round(cx / 8)},${Math.round(cy / 8)}`)) continue;
       if ([...water, ...parks].some((ring) => inside(cx, cy, ring))) continue;
       taken.add(key(cx, cy));
@@ -716,7 +716,13 @@ export function sketchHomes({ roads, buildings, water = [], parks = [], half, li
       });
     }
   });
-  return homes;
+  if (homes.length <= limit) return homes;
+  // Too many to draw: thin them evenly, so no part of the neighborhood is left bare.
+  return homes
+    .map((home) => ({ home, rank: hash01(home.rings[0][0].x, home.rings[0][0].y) }))
+    .sort((a, b) => a.rank - b.rank)
+    .slice(0, limit)
+    .map(({ home }) => home);
 }
 
 function cropBag(bag, half) {
