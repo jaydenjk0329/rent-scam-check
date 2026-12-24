@@ -25,7 +25,7 @@
     <canvas id="stage" aria-label="A paper model of the neighborhood. Drag to turn it, scroll or pinch to zoom."></canvas>
 
     <div class="slap" id="slap" aria-hidden="true"><b id="slapText"></b></div>
-    <p class="caption" id="caption"></p>
+    <p class="caption"><b id="where2"></b><span id="caption"></span></p>
 
     <div class="tools">
       <button type="button" id="sky" aria-label="Change the sky. Now: day">Day</button>
@@ -64,7 +64,7 @@
         <p class="score"><b id="score">0</b><span>/100</span><em id="tier"></em></p>
         <div class="meter">
           <input id="slide" type="range" min="0.5" max="2.5" step="0.005" aria-label="Drag to change the monthly rent" />
-          <p class="ends"><span>Steal</span><span class="mid">Typical <b id="typical"></b></span><span>Scam</span></p>
+          <p class="ends"><span class="long">Steal</span><span class="short" id="youPay"></span><span class="mid">Typical <b id="typical"></b></span><span class="long">Scam</span></p>
         </div>
         <div class="after" id="after">
           <p class="delta" id="delta"></p>
@@ -73,17 +73,18 @@
           <p class="versus" id="versus" hidden></p>
           <div class="share">
             <button type="button" class="go" id="post">Post it on X</button>
-            <button type="button" id="clip">Save video</button>
-            <button type="button" id="card">Save picture</button>
-            <button type="button" id="dare">Dare a friend</button>
+            <button type="button" id="clip" aria-label="Save video"><span class="long">Save video</span><span class="short">Video</span></button>
+            <button type="button" id="card" aria-label="Save picture"><span class="long">Save picture</span><span class="short">Picture</span></button>
+            <button type="button" id="dare" aria-label="Dare a friend"><span class="long">Dare a friend</span><span class="short">Dare</span></button>
           </div>
+          <p class="fact" id="note" hidden></p>
           <p class="fact" id="reach"></p>
           <p class="fact" id="hatch" hidden></p>
           <div class="abroad">
             <p>Same rent, somewhere else</p>
             <div id="abroad"></div>
           </div>
-          <p class="fine"><button type="button" class="link" id="again">Check another rent</button> <button type="button" class="link" id="how">How this works</button></p>
+          <p class="fine"><button type="button" class="link" id="again">Check another rent</button> <button type="button" class="link" id="more" aria-expanded="false">More about this rent</button> <button type="button" class="link" id="how">How this works</button></p>
         </div>
       </section>
       <p class="sr" id="say" role="status"></p>

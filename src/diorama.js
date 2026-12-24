@@ -6,7 +6,6 @@ import { PAPER_LIGHT, POPUP, SOFT_SHADOW } from "./paper.glsl.js";
 const FOV = 20;
 const TAN = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 const REACH = 42.5;
-const HOME = { az: 0.62, el: 0.54 };
 const ZOOM_MIN = 0.28;
 const ZOOM_MAX = 1.5;
 export const MAX_BILLS = 1500;
@@ -61,10 +60,13 @@ function standInModel() {
   return { buildings, roads, parks: [], woods: [], groves: [], water: [], waterways: [] };
 }
 
-export function createDiorama(canvas, { reducedMotion = false } = {}) {
+export function createDiorama(canvas, { reducedMotion = false, onSettle } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, preserveDrawingBuffer: true, powerPreference: "high-performance" });
   const mobile = Math.min(window.innerWidth, window.innerHeight) < 820;
-  const maxRatio = mobile ? 2 : 2;
+  const maxRatio = 2;
+  // Phones look down a little more, which fills a portrait screen better.
+  const HOME = { az: 0.62, el: mobile ? 0.62 : 0.54 };
+  const TILT = mobile ? [0.46, 1.05] : [0.2, 1.42];
   renderer.shadowMap.enabled = true;
   // iOS can report every hardware shadow comparison as "shaded", which turns the whole city grey.
   // There we store plain depth and do the comparing ourselves in softMask().
@@ -214,7 +216,7 @@ export function createDiorama(canvas, { reducedMotion = false } = {}) {
   scene.add(ground);
 
   function paintGround(model, look, night) {
-    const size = mobile ? 2048 : 4096;
+    const size = mobile ? 3072 : 4096;
     const pick = (key, dark) => (night ? dark : look[key]);
     const make = (px) => Object.assign(document.createElement("canvas"), { width: px, height: px });
     const cnv = make(size);
@@ -426,7 +428,7 @@ export function createDiorama(canvas, { reducedMotion = false } = {}) {
   });
 
   /* ---------- cars ---------- */
-  const CARS = mobile ? 60 : 130;
+  const CARS = 130;
   const carGeo = (() => {
     const body = new THREE.BoxGeometry(0.42, 0.11, 0.2).toNonIndexed();
     const cab = new THREE.BoxGeometry(0.22, 0.09, 0.17).toNonIndexed();
@@ -496,7 +498,7 @@ export function createDiorama(canvas, { reducedMotion = false } = {}) {
   /* ---------- money ---------- */
   const billGeo = new THREE.InstancedBufferGeometry();
   {
-    const plane = new THREE.PlaneGeometry(2.1, 0.9, 8, 1);
+    const plane = new THREE.PlaneGeometry(mobile ? 3 : 2.1, mobile ? 1.28 : 0.9, 8, 1);
     billGeo.index = plane.index;
     billGeo.setAttribute("position", plane.attributes.position);
     billGeo.setAttribute("uv", plane.attributes.uv);
@@ -651,7 +653,7 @@ export function createDiorama(canvas, { reducedMotion = false } = {}) {
       mesh.frustumCulled = false;
       city.add(mesh);
     }
-    const spots = treePlacements(model, mobile);
+    const spots = treePlacements(model);
     if (spots.length) {
       const trees = new THREE.InstancedMesh(treeGeo, treeMat, spots.length);
       trees.frustumCulled = false;
@@ -678,7 +680,10 @@ export function createDiorama(canvas, { reducedMotion = false } = {}) {
     const top = Math.max(REACH * sin * 0.92 + 1.6 * rise, state.peak * rise * cos * 0.96 + 4);
     const bottom = REACH * sin * 1.06 + 3 * cos;
     const byH = (((top + bottom) / 2) * h) / (fh * TAN);
-    const byW = (REACH * 1.05 * h) / (fw * TAN);
+    // On a phone the width is everything, so fit the model as it is turned right now.
+    const turn = cam.az + cam.sway;
+    const wide = mobile ? 31.4 * (Math.abs(Math.cos(turn)) + Math.abs(Math.sin(turn))) : REACH;
+    const byW = (wide * (mobile ? 0.99 : 1.05) * h) / (fw * TAN);
     const pull = Math.max(byW, byH) * 1.02;
     const lookY = (top - bottom) / 2 / Math.max(0.25, cos);
     return { dist: pull, lookY, dx: (ins.left - ins.right) / 2, dy: (ins.top - ins.bottom) / 2 };
@@ -751,6 +756,14 @@ export function createDiorama(canvas, { reducedMotion = false } = {}) {
     cam.az += (cam.tAz - cam.az) * k;
     cam.el += (cam.tEl - cam.el) * k;
     cam.zoom += (cam.tZoom - cam.zoom) * k;
+    // On a phone the model always finds its way back into frame. Whichever way it was turned, it stays.
+    if (mobile && !fingers.size && u.uTime.value - letGo > 2.6) {
+      letGo = Infinity;
+      cam.tZoom = 1;
+      cam.tEl = HOME.el;
+      cam.ease = 2.4;
+      onSettle?.();
+    }
     const sway = reducedMotion || cam.touched ? 0 : Math.sin(u.uTime.value * 0.16) * 0.3;
     cam.sway += (sway - cam.sway) * (1 - Math.exp(-dt * 1.2));
     for (const side of ["left", "right", "top", "bottom"]) inset[side] += (tInset[side] - inset[side]) * (1 - Math.exp(-dt * 6));
@@ -778,6 +791,7 @@ export function createDiorama(canvas, { reducedMotion = false } = {}) {
   const fingers = new Map();
   let pinch = null;
   let tap = 0;
+  let letGo = Infinity;
   const spread = () => {
     const [a, b] = [...fingers.values()];
     return Math.hypot(a.x - b.x, a.y - b.y);
@@ -817,11 +831,12 @@ export function createDiorama(canvas, { reducedMotion = false } = {}) {
       return;
     }
     cam.tAz -= dx * 0.0055;
-    cam.tEl = clamp(cam.tEl + dy * 0.004, 0.2, 1.42);
+    cam.tEl = clamp(cam.tEl + dy * 0.004, ...TILT);
   });
   const lift = (e) => {
     fingers.delete(e.pointerId);
     pinch = null;
+    letGo = u.uTime.value;
   };
   canvas.addEventListener("pointerup", lift);
   canvas.addEventListener("pointercancel", lift);

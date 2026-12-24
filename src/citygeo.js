@@ -30,11 +30,11 @@ export const LOOKS = {
     roadArterial: "#948b7c",
     water: "#4da0a8",
     waterDeep: "#2f7d8c",
-    walls: ["#f7e8c8", "#eed4a8", "#e2bd8d", "#fbf2de", "#d9ac7e"],
+    walls: ["#fbf0d8", "#f0d9b0", "#e6c598", "#fff8ea", "#dfb387"],
     towers: ["#f7eedc", "#b3cbd2", "#e6d3b2", "#8cadb8"],
     roofs: ["#dcc39b", "#c6a67e", "#ecdcbc"],
-    tile: ["#c08a5c", "#a87750", "#96694a"],
-    pitch: 0.28,
+    tile: ["#cf7f52", "#b9683f", "#d99a6c"],
+    pitch: 0.72,
   },
   france: {
     ground: "#e5dac6",
@@ -454,9 +454,9 @@ function ringBounds(ring) {
   return { minX, maxX, minY, maxY };
 }
 
-export function treePlacements(model, mobile) {
+export function treePlacements(model) {
   const trees = [];
-  const limit = mobile ? 260 : 700;
+  const limit = 700;
   const groves = [...(model.groves || []), ...(model.parks || []).filter((r) => ringAreaM(r) > 2500)];
   const open = (x, y) => {
     if ((model.water || []).some((ring) => pointInRing(x, y, ring))) return false;
@@ -467,7 +467,7 @@ export function treePlacements(model, mobile) {
     if (!ring?.length) return;
     const area = ringAreaM(ring);
     if (area < 80 || trees.length >= limit) return;
-    const clusters = Math.max(1, Math.min(mobile ? 10 : 26, Math.round(area / 3200) || 1));
+    const clusters = Math.max(1, Math.min(26, Math.round(area / 3200) || 1));
     const box = ringBounds(ring);
     for (let c = 0; c < clusters; c++) {
       let jx = 0;
