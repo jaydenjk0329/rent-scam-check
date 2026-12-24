@@ -181,7 +181,25 @@ export function createDiorama(canvas) {
   scene.background = new THREE.Color("#e9e6dd");
 
   const camera = new THREE.PerspectiveCamera(20, 1, 1, 400);
-  const cam = { az: 0.6, el: 0.56, dist: 140, targetAz: 0.6, targetEl: 0.56, targetDist: 140 };
+  const cam = {
+    az: 0.6,
+    el: 0.56,
+    dist: 140,
+    homeDist: 140,
+    zoom: 1,
+    targetAz: 0.6,
+    targetEl: 0.56,
+    targetDist: 140,
+    targetZoom: 1,
+  };
+  const ZOOM_MIN = 0.32;
+  const ZOOM_MAX = 1.4;
+  const pointers = new Map();
+  let pinchStartDist = 0;
+  let pinchStartZoom = 1;
+  let lastTapAt = 0;
+  let tapStart = null;
+  let pinched = false;
 
   const sun = new THREE.DirectionalLight("#fff3e2", 1.2);
   sun.castShadow = true;
@@ -822,10 +840,34 @@ export function createDiorama(canvas) {
     const byW = (wide * (aspect < 1 ? 0.96 : 0.98)) / (tan * aspect);
     const byH = (deep * Math.sin(el) * 1.08 + 8 * 0.52) / tan;
     const distScale = portrait ? 1.18 : 1.28;
-    cam.targetDist = Math.max(byW, byH) * distScale + wide * 0.45;
-    camera.near = Math.max(1, cam.dist - 90);
-    camera.far = cam.dist + 220;
+    cam.homeDist = Math.max(byW, byH) * distScale + wide * 0.45;
+    cam.targetDist = cam.homeDist * cam.targetZoom;
+    camera.near = Math.max(0.18, cam.dist * 0.012);
+    camera.far = cam.dist + 260;
     camera.updateProjectionMatrix();
+  }
+
+  function clampZoom(value) {
+    return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, value));
+  }
+
+  function setZoom(value) {
+    cam.targetZoom = clampZoom(value);
+    cam.targetDist = cam.homeDist * cam.targetZoom;
+    syncZoomUi();
+  }
+
+  function nudgeZoom(factor) {
+    setZoom(cam.targetZoom * factor);
+  }
+
+  function resetZoom() {
+    setZoom(1);
+  }
+
+  function syncZoomUi() {
+    const reset = document.getElementById("zoomReset");
+    if (reset) reset.hidden = Math.abs(cam.targetZoom - 1) < 0.02;
   }
 
   function placeCamera() {
@@ -844,35 +886,120 @@ export function createDiorama(canvas) {
     fitCamera();
   }
 
+  function pointerDistance() {
+    const pts = [...pointers.values()];
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+  }
+
   function onPointerDown(e) {
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try {
+      canvas.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Synthetic or already-released pointers can reject capture.
+    }
+    if (pointers.size === 2) {
+      state.dragging = false;
+      pinched = true;
+      pinchStartDist = pointerDistance();
+      pinchStartZoom = cam.targetZoom;
+      tapStart = null;
+      lastTapAt = 0;
+      return;
+    }
     state.dragging = true;
     state.lastX = e.clientX;
     state.lastY = e.clientY;
-    canvas.setPointerCapture?.(e.pointerId);
+    tapStart = { x: e.clientX, y: e.clientY, t: performance.now() };
   }
   function onPointerMove(e) {
+    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size >= 2) {
+      const dist = pointerDistance();
+      if (pinchStartDist > 8 && dist > 8) setZoom(pinchStartZoom * (pinchStartDist / dist));
+      return;
+    }
     if (!state.dragging) return;
     const dx = e.clientX - state.lastX;
     const dy = e.clientY - state.lastY;
     state.lastX = e.clientX;
     state.lastY = e.clientY;
+    if (tapStart && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) > 8) tapStart = null;
     cam.targetAz -= dx * 0.005;
     cam.targetEl = Math.max(0.24, Math.min(1.45, cam.targetEl + dy * 0.004));
   }
-  function onPointerUp() {
-    state.dragging = false;
+  function onPointerUp(e) {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinchStartDist = 0;
+    if (pointers.size === 1) {
+      const remaining = [...pointers.values()][0];
+      state.dragging = true;
+      state.lastX = remaining.x;
+      state.lastY = remaining.y;
+    } else {
+      state.dragging = false;
+    }
+    if (!pinched && pointers.size === 0 && tapStart && performance.now() - tapStart.t < 280) {
+      const now = performance.now();
+      if (now - lastTapAt < 320) {
+        resetZoom();
+        lastTapAt = 0;
+      } else {
+        lastTapAt = now;
+      }
+    }
+    if (pointers.size === 0) pinched = false;
+    tapStart = null;
+  }
+  function onWheel(e) {
+    e.preventDefault();
+    const factor = Math.exp(e.deltaY * 0.0016);
+    nudgeZoom(factor);
   }
   canvas.addEventListener("pointerdown", onPointerDown);
   canvas.addEventListener("pointermove", onPointerMove);
   canvas.addEventListener("pointerup", onPointerUp);
   canvas.addEventListener("pointercancel", onPointerUp);
+  canvas.addEventListener("wheel", onWheel, { passive: false });
+
+  function touchDistance(touches) {
+    if (touches.length < 2) return 0;
+    return Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+  }
+  canvas.addEventListener("touchstart", (e) => {
+    if (e.touches.length === 2) {
+      pinched = true;
+      state.dragging = false;
+      pinchStartDist = touchDistance(e.touches);
+      pinchStartZoom = cam.targetZoom;
+    }
+  }, { passive: true });
+  canvas.addEventListener("touchmove", (e) => {
+    if (e.touches.length < 2) return;
+    e.preventDefault();
+    const dist = touchDistance(e.touches);
+    if (pinchStartDist > 8 && dist > 8) setZoom(pinchStartZoom * (pinchStartDist / dist));
+  }, { passive: false });
+  canvas.addEventListener("touchend", (e) => {
+    if (e.touches.length < 2) pinchStartDist = 0;
+    if (e.touches.length === 0) pinched = false;
+  });
+  document.getElementById("zoomIn")?.addEventListener("click", () => nudgeZoom(0.78));
+  document.getElementById("zoomOut")?.addEventListener("click", () => nudgeZoom(1.28));
+  document.getElementById("zoomReset")?.addEventListener("click", resetZoom);
   window.addEventListener("resize", resize);
 
   let raf = 0;
   function frame() {
     cam.az += (cam.targetAz - cam.az) * 0.08;
     cam.el += (cam.targetEl - cam.el) * 0.08;
-    cam.dist += (cam.targetDist - cam.dist) * 0.08;
+    cam.zoom += (cam.targetZoom - cam.zoom) * 0.12;
+    cam.targetDist = cam.homeDist * cam.targetZoom;
+    cam.dist += (cam.homeDist * cam.zoom - cam.dist) * 0.14;
+    camera.near = Math.max(0.18, cam.dist * 0.012);
+    camera.far = cam.dist + 260;
+    camera.updateProjectionMatrix();
     placeCamera();
     if (state.weather === "rain") rain.tick(0.016);
     if (state.weather === "snow") snow.tick(0.016);
@@ -928,8 +1055,20 @@ export function createDiorama(canvas) {
         webgl: Boolean(renderer.getContext()),
         time: state.time,
         weather: state.weather,
+        zoom: cam.zoom,
+        targetZoom: cam.targetZoom,
+        dist: cam.dist,
+        near: camera.near,
       };
     },
+    zoomIn() {
+      nudgeZoom(0.78);
+    },
+    zoomOut() {
+      nudgeZoom(1.28);
+    },
+    resetZoom,
+    setZoom,
     snapshot() {
       renderer.render(scene, camera);
       return canvas.toDataURL("image/png");

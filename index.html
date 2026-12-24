@@ -43,8 +43,13 @@
 
       <div class="stage-wrap">
         <canvas id="stage" aria-label="Isometric rent diorama"></canvas>
+        <div class="zoom-pill" id="zoomPill" role="group" aria-label="Diorama zoom">
+          <button type="button" id="zoomIn" aria-label="Zoom in">+</button>
+          <button type="button" id="zoomOut" aria-label="Zoom out">−</button>
+          <button type="button" id="zoomReset" hidden>Reset</button>
+        </div>
         <p class="watermark">@hightechnormie</p>
-        <p class="hint">Drag to tilt · scroll for the four-city board</p>
+        <p class="hint">Drag to tilt · pinch or scroll to zoom</p>
       </div>
 
       <aside class="hud" id="hud" aria-live="polite">

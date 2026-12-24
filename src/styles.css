@@ -193,6 +193,35 @@ button { cursor: pointer; }
   padding: 6px 10px;
 }
 
+.zoom-pill {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 8px 24px rgba(60, 48, 32, 0.12);
+}
+.zoom-pill button {
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  min-width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  padding: 0 8px;
+  font-size: 18px;
+  line-height: 1;
+}
+.zoom-pill button:active { background: rgba(154, 98, 50, 0.14); }
+#zoomReset { font-size: 11px; letter-spacing: 0.04em; color: var(--muted); }
+
 .watermark {
   right: 18px;
   bottom: 14px;
@@ -307,6 +336,11 @@ footer { margin-top: 22px; color: #8d867c; font-size: 11px; line-height: 1.45; m
     bottom: 8px;
     font-size: 11px;
   }
+  .zoom-pill {
+    left: 8px;
+    bottom: 8px;
+  }
+  .zoom-pill button { min-width: 30px; height: 30px; }
   .hint { display: none; }
   .hud {
     width: auto;
