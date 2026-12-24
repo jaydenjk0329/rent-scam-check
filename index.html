@@ -93,7 +93,11 @@
 
     <div class="film" id="film" hidden>
       <canvas id="filmStage" width="1080" height="1350"></canvas>
-      <p>Filming your block. Ten seconds, keep this tab open.</p>
+      <p id="filmNote" role="status">Filming your block. Ten seconds, keep this tab open.</p>
+      <div class="ready" id="filmReady" hidden>
+        <button type="button" class="go" id="filmShare">Save or share it</button>
+        <button type="button" class="link" id="filmClose">Close</button>
+      </div>
     </div>
 
     <dialog id="about">

@@ -65,15 +65,31 @@ function tween(seconds, paint, mine) {
 /* ---------- layout ---------- */
 function layout(snap = false) {
   const box = $("sign").getBoundingClientRect();
+  const tall = $("stage").clientHeight;
   const inset = phone.matches
-    ? { left: 12, right: 12, top: 84, bottom: innerHeight - box.top + 6 }
-    : { left: box.right + 12, right: 34, top: 44, bottom: 74 };
+    ? { left: 12, right: 12, top: state.phase === "ask" && !state.record ? 60 : 84, bottom: tall - box.top + 6 }
+    : { left: box.right + 12, right: 34, top: 44, bottom: tall - innerHeight + 74 };
   diorama.setInset(inset, snap);
   const css = document.documentElement.style;
   css.setProperty("--cx", `${(inset.left + innerWidth - inset.right) / 2}px`);
-  css.setProperty("--cy", `${inset.top + (innerHeight - inset.top - inset.bottom) * (phone.matches ? 0.76 : 0.76)}px`);
+  css.setProperty("--cy", `${inset.top + (tall - inset.top - inset.bottom) * (phone.matches ? 0.76 : 0.76)}px`);
   css.setProperty("--cw", `${innerWidth - inset.left - inset.right}px`);
   css.setProperty("--cb", `${phone.matches ? inset.bottom + 2 : 26}px`);
+}
+
+// Phone keyboards cover fixed panels, so the sign rides up on top of them.
+const view = window.visualViewport;
+function rideKeyboard() {
+  const covered = innerHeight - view.height - view.offsetTop;
+  const typing = phone.matches && innerHeight - view.height > 120 && ["zip", "rent"].includes(document.activeElement?.id);
+  document.documentElement.style.setProperty("--lift", typing ? `${Math.max(0, covered)}px` : "0px");
+  document.body.toggleAttribute("data-typing", typing);
+  layout();
+}
+if (view) {
+  view.addEventListener("resize", rideKeyboard);
+  view.addEventListener("scroll", rideKeyboard);
+  document.addEventListener("focusout", () => setTimeout(rideKeyboard, 60));
 }
 
 /* ---------- the city ---------- */
@@ -292,6 +308,7 @@ function setZip(raw) {
     note("where", `${state.record.city}, ${state.record.state}`);
     calm();
     showPlace("home", state.record);
+    layout();
   } else note("where", raw.length === 5 && state.data ? "We don't have that one" : "Where you live", raw.length === 5 && Boolean(state.data));
   caption();
 }
@@ -480,11 +497,24 @@ $("post").addEventListener("click", async () => {
   toast(copied ? "Your picture is copied. Paste it into the post." : "Save the picture and add it to your post.", 8);
   window.open(tweetUrl(text, dareUrl()), "_blank", "noopener");
 });
+/** Phones save through the share sheet, which offers Photos and X. Returns false if it isn't available. */
+async function shareSheet(blob, ext) {
+  const file = new File([blob], fileName(ext), { type: blob.type });
+  if (!phone.matches || !navigator.canShare?.({ files: [file] })) return false;
+  try {
+    await navigator.share({ files: [file] });
+  } catch (err) {
+    if (err.name !== "AbortError") return false;
+  }
+  return true;
+}
+
 $("card").addEventListener("click", async () => {
   sound.tap();
   comeHome();
   const blob = await makeCard();
   if (!blob) return toast("That didn't save. Try once more.");
+  if (await shareSheet(blob, "png")) return;
   download(blob, fileName("png"));
   toast("Picture saved.");
 });
@@ -507,7 +537,10 @@ $("clip").addEventListener("click", async () => {
     await showPlace("home", state.record);
   }
   await posterFonts();
+  $("filmNote").textContent = "Filming your block. Ten seconds, keep this tab open.";
+  $("filmReady").hidden = true;
   $("film").hidden = false;
+  let waiting = false;
   try {
     const blob = await filmClip({
       diorama,
@@ -521,16 +554,30 @@ $("clip").addEventListener("click", async () => {
         await perform({ mine, lead: 1.7, tail: 3.6, zoom: 0.97 });
       },
     });
-    download(blob, fileName(blob.type.includes("mp4") ? "mp4" : "webm"));
+    const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+    if (phone.matches && navigator.canShare?.({ files: [new File([blob], fileName(ext), { type: blob.type })] })) {
+      // The share sheet needs a fresh tap; the one that started filming has expired.
+      waiting = true;
+      $("filmNote").textContent = "Your video is ready.";
+      $("filmReady").hidden = false;
+      $("filmShare").onclick = async () => {
+        if (!(await shareSheet(blob, ext))) download(blob, fileName(ext));
+        $("film").hidden = true;
+      };
+      return;
+    }
+    download(blob, fileName(ext));
     toast("Video saved. Post it and tag your landlord. Or don't.", 6);
   } catch (err) {
     console.error(err);
     toast("The video didn't record. Save the picture instead.");
   } finally {
-    $("film").hidden = true;
+    $("film").hidden = !waiting;
     if (!live.landed) land();
   }
 });
+
+$("filmClose").addEventListener("click", () => ($("film").hidden = true));
 
 /* ---------- small controls ---------- */
 $("sky").addEventListener("click", () => {

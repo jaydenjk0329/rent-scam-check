@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { TILE_METERS } from "./osm.js";
 import { BOARD, GROUND_Y, LOOKS, U, V, buildingGeometry, hash2, makeTreeGeometry, treePlacements } from "./citygeo.js";
-import { PAPER_LIGHT, POPUP } from "./paper.glsl.js";
+import { PAPER_LIGHT, POPUP, SOFT_SHADOW } from "./paper.glsl.js";
 
 const FOV = 20;
 const TAN = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
@@ -66,7 +66,10 @@ export function createDiorama(canvas, { reducedMotion = false } = {}) {
   const mobile = Math.min(window.innerWidth, window.innerHeight) < 820;
   const maxRatio = mobile ? 2 : 2;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  // iOS can report every hardware shadow comparison as "shaded", which turns the whole city grey.
+  // There we store plain depth and do the comparing ourselves in softMask().
+  const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.userAgent.includes("Macintosh") && navigator.maxTouchPoints > 1);
+  renderer.shadowMap.type = iOS ? THREE.BasicShadowMap : THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;
@@ -174,6 +177,7 @@ export function createDiorama(canvas, { reducedMotion = false } = {}) {
       #include <lights_pars_begin>
       #include <shadowmap_pars_fragment>
       #include <shadowmask_pars_fragment>
+      ${SOFT_SHADOW}
       varying vec2 vUv;
       varying vec3 vWorld;
       uniform sampler2D uMap;
@@ -200,7 +204,7 @@ export function createDiorama(canvas, { reducedMotion = false } = {}) {
         vec3 tint = uSunColor / max(max(uSunColor.r, uSunColor.g), max(uSunColor.b, 0.001));
         albedo *= mix(vec3(1.0), tint, uNight > 0.5 ? 0.0 : 0.45);
         vec3 shade = uNight > 0.5 ? vec3(0.62) : mix(vec3(0.60, 0.58, 0.62), uSkyColor, 0.12);
-        gl_FragColor = vec4(albedo * mix(shade, vec3(1.0), getShadowMask()), 1.0);
+        gl_FragColor = vec4(albedo * mix(shade, vec3(1.0), softMask()), 1.0);
       }`,
   });
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(BOARD, BOARD), groundMat);
@@ -325,6 +329,7 @@ export function createDiorama(canvas, { reducedMotion = false } = {}) {
       #include <lights_pars_begin>
       #include <shadowmap_pars_fragment>
       #include <shadowmask_pars_fragment>
+      ${SOFT_SHADOW}
       varying vec3 vNormalW;
       varying vec3 vColor;
       varying float vAlong;
@@ -359,7 +364,7 @@ export function createDiorama(canvas, { reducedMotion = false } = {}) {
           albedo = mix(albedo, vec3(0.93, 0.95, 0.98), uSnow * smoothstep(0.4, 0.8, n.y) * 0.92);
         }
         albedo = paperGrain(albedo, vec2(vAlong, vHeight) * 0.35);
-        float mask = getShadowMask();
+        float mask = softMask();
         vec3 col;
         if (uNight > 0.5) {
           float moon = clamp(dot(n, normalize(uSunDir)), 0.0, 1.0) * mix(0.5, 1.0, mask);

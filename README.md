@@ -15,7 +15,7 @@ npm run dev        # http://127.0.0.1:4173
 npm run build      # SITE_URL=https://your.domain npm run build sets the link preview URLs
 ```
 
-If you move off `rent-scam.apps.grok.bot`, also change `SITE` in `src/poster.js`. It is printed on every saved picture and video.
+Saved pictures and videos print whatever address the site is running on. Only the link preview needs `SITE_URL` at build time; Vercel sets it for you.
 
 ## Links
 
@@ -37,7 +37,7 @@ State lives in the URL fragment, so a rent never reaches a server.
 | `src/insights.js` | National reach and the cheaper ZIP nearby |
 | `src/poster.js`, `src/clip.js` | The 1080×1350 picture and video |
 | `src/sound.js` | Synthesised sound effects |
-| `trailer/` | `npm run trailer` films the running dev server and scores it. Needs Chrome, ffmpeg and numpy |
+| `trailer/` | `npm run trailer` films the running dev server and scores it. Needs Chrome, ffmpeg and numpy. `trailer/voice.py` reads the voiceover through Fish Audio (needs `FISH_API_KEY`); run it first if you change the script |
 
 ## Data
 

@@ -66,3 +66,25 @@ export const POPUP = `
     return exp(-t * 4.2) * abs(sin(t * 10.0)) * (0.9 + origin.z * 0.9);
   }
 `;
+
+/** Soft shadows with or without hardware depth comparison. */
+export const SOFT_SHADOW = `
+  float softMask() {
+    #if defined(SHADOWMAP_TYPE_BASIC) && NUM_DIR_LIGHT_SHADOWS > 0
+      vec3 at = vDirectionalShadowCoord[0].xyz / vDirectionalShadowCoord[0].w;
+      if (at.x < 0.0 || at.x > 1.0 || at.y < 0.0 || at.y > 1.0 || at.z > 1.0) return 1.0;
+      float depth = at.z + directionalLightShadows[0].shadowBias;
+      vec2 texel = 1.4 / directionalLightShadows[0].shadowMapSize;
+      float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+      float light = 0.0;
+      for (int i = 0; i < 9; i++) {
+        float r = sqrt((float(i) + 0.5) / 9.0) * 1.6;
+        float a = float(i) * 2.3999632 + turn;
+        light += step(depth, texture2D(directionalShadowMap[0], at.xy + vec2(cos(a), sin(a)) * r * texel).r);
+      }
+      return light / 9.0;
+    #else
+      return getShadowMask();
+    #endif
+  }
+`;

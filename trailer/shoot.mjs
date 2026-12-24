@@ -284,7 +284,6 @@ await film("end", 5, (t) => {
   e.style.display = "block";
   e.style.opacity = Math.min(1, k * 3);
   e.style.transform = `translate(-50%, -50%) rotate(-3deg) scale(${mix(2.4, 1, 1 - (1 - k) ** 2) - (k === 1 ? settleK : 0)})`;
-  if (t >= 1 && !window.s9) { window.s9 = 1; say("rent-scam.apps.grok.bot"); $("line").style.fontSize = "50px"; }
   pop();
 });
 

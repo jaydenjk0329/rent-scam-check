@@ -5,6 +5,8 @@ import subprocess
 import wave
 
 import numpy as np
+from scipy.ndimage import minimum_filter1d
+from scipy.signal import fftconvolve, resample_poly
 
 ROOT = pathlib.Path(__file__).parent
 BUILD = ROOT / "build"
@@ -196,15 +198,44 @@ for s in (drop1, drop2, end):
     j = int(s * SR)
     duck[i:j] = np.minimum(duck[i:j], np.linspace(1, 0.12, j - i))
 mix = music * duck[:, None] * 0.8 + fx * 1.15
+
+# The voice sits in front: everything else dips while it talks.
+voice = np.zeros(N)
+if (BUILD / "voice.wav").exists():
+    with wave.open(str(BUILD / "voice.wav")) as w:
+        raw = np.frombuffer(w.readframes(w.getnframes()), "<i2") / 32768
+        rate = w.getframerate()
+    line = resample_poly(raw, SR // np.gcd(SR, rate), rate // np.gcd(SR, rate))
+    line = np.pad(line, (0, max(0, N - len(line))))[:N]
+    f = np.fft.rfft(line)
+    hz = np.fft.rfftfreq(N, 1 / SR)
+    f *= 1 / (1 + (85 / np.maximum(hz, 1)) ** 4) * (1 + 0.12 * np.exp(-(((hz - 3200) / 1500) ** 2)))
+    voice = np.fft.irfft(f, N)
+    # Level it with slow gain changes only. Driving it into a curve makes it scratchy.
+    power = np.sqrt(np.maximum(0, fftconvolve(voice**2, np.hanning(int(0.12 * SR)) / np.hanning(int(0.12 * SR)).sum(), "same")))
+    voice = voice * np.clip(0.15 / np.maximum(power, 0.05), 0.5, 1.5) ** 0.5
+    voice *= 0.62 / np.abs(voice).max()
+    dip = np.ones(N)
+    for a, b in json.loads((BUILD / "voice.json").read_text()):
+        i, j = int((a - 0.12) * SR), int((b + 0.22) * SR)
+        i = max(0, i)
+        dip[i:j] = 0.3
+    ramp = int(0.1 * SR)
+    dip = np.convolve(np.pad(dip, ramp, mode="edge"), np.ones(ramp) / ramp, "same")[ramp:-ramp]
+    mix *= dip[:, None]
 wet = np.zeros_like(mix)
 for delay, g in ((0.031, 0.16), (0.047, 0.12), (0.071, 0.09), (0.103, 0.06)):
     d = int(delay * SR)
     wet[d:, 0] += mix[:-d, 1] * g
     wet[d:, 1] += mix[:-d, 0] * g
-mix = np.tanh((mix + wet) * 1.7)
+mix = np.tanh((mix + wet) * 1.7) * 0.8 + voice[:, None]
 fade = int(0.9 * SR)
 mix[-fade:] *= np.linspace(1, 0, fade)[:, None] ** 1.5
-mix *= 0.89 / np.abs(mix).max()
+# Look-ahead limiter: turns the level down around a peak instead of shaving the peak off.
+hold = int(0.005 * SR)
+need = np.minimum(1, 0.86 / np.maximum(np.abs(mix).max(1), 1e-6))
+need = minimum_filter1d(need, 2 * hold + 1)
+mix *= np.convolve(np.pad(need, hold, mode="edge"), np.hanning(2 * hold + 1) / np.hanning(2 * hold + 1).sum(), "valid")[:, None]
 
 with wave.open(str(BUILD / "score.wav"), "wb") as w:
     w.setnchannels(2)

@@ -1,14 +1,15 @@
 import { billCount, usd } from "./score.js";
 
 export const POSTER = { w: 1080, h: 1350, inset: { left: 30, right: 30, top: 350, bottom: 270 } };
-export const SITE = "rent-scam.apps.grok.bot";
+/** Whatever address the site is running on gets printed on every export. */
+const SITE = /^(localhost|127\.|\[)/.test(globalThis.location?.hostname ?? "") ? "" : (globalThis.location?.host ?? "").replace(/^www\./, "");
 export const HANDLE = "@hightechnormie";
 
 const SIGN = "#16130f";
 const PAPER = "#fbf6ea";
 export const NEON = { steal: "#7be07a", fair: "#9fdcf2", taxed: "#ffd43d", atm: "#ff9a3d", scam: "#ff4b26" };
 
-const block = (px) => `900 extra-condensed ${px}px "Archivo Variable", "Arial Narrow", sans-serif`;
+const block = (px) => `900 ${px}px "Archivo Block", "Arial Narrow", sans-serif`;
 const text = (px, weight = 600) => `${weight} ${px}px "Archivo Variable", Arial, sans-serif`;
 const marker = (px) => `400 ${px}px "Permanent Marker", cursive`;
 
