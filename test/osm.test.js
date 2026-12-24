@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { lonLatToTile, tileToLonLat, projectLocal, TILE_METERS, isCardboardSliver, ringExtents } from "../src/osm.js";
+import { classifyRings } from "@mapbox/vector-tile";
 
 test("tile math round-trips West Village", () => {
   const lat = 40.7339;
@@ -49,4 +50,25 @@ test("rejects razor-thin OSM footprints that read as cardboard", () => {
     { x: 0, y: 0 },
   ];
   assert.equal(isCardboardSliver(wing), false);
+});
+
+test("splits multipolygon building rings into separate footprints", () => {
+  const a = [
+    { x: 0, y: 0 },
+    { x: 0, y: 10 },
+    { x: 10, y: 10 },
+    { x: 10, y: 0 },
+    { x: 0, y: 0 },
+  ];
+  const b = [
+    { x: 20, y: 0 },
+    { x: 20, y: 8 },
+    { x: 28, y: 8 },
+    { x: 28, y: 0 },
+    { x: 20, y: 0 },
+  ];
+  const polygons = classifyRings([a, b]);
+  assert.equal(polygons.length, 2);
+  assert.equal(polygons[0][0], a);
+  assert.equal(polygons[1][0], b);
 });

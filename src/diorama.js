@@ -339,9 +339,8 @@ export function createDiorama(canvas) {
       void main() {
         vec3 albedo = texture2D(uMap, vUv).rgb;
         albedo *= 1.0 - uWet * 0.12;
-        float shadow = mix(0.78, 1.0, getShadowMask());
+        float shadow = mix(uNight > 0.5 ? 0.62 : 0.78, 1.0, getShadowMask());
         vec3 col = albedo * shadow;
-        col = mix(col, albedo * vec3(0.46, 0.54, 0.66), uNight * 0.62);
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }
@@ -368,6 +367,8 @@ export function createDiorama(canvas) {
     styleKey: "nyc",
     zip: "10014",
     buildings: [],
+    model: null,
+    look: null,
     dragging: false,
     lastX: 0,
     lastY: 0,
@@ -433,23 +434,25 @@ export function createDiorama(canvas) {
         float floorCoord = vHeight / floorH;
         float bayCoord = vAlong / bay;
         float detail = detailFade(floorCoord) * detailFade(bayCoord);
+        float win = 0.0;
+        float lit = 0.0;
         if (vKind < 0.5) {
           float ft = fract(floorCoord);
           float u = fract(bayCoord);
           float lineW = max(fwidth(ft), 0.012);
           float floorLine = 1.0 - smoothstep(0.0, lineW * 1.4, abs(ft - 0.885) - 0.04);
-          albedo = mix(albedo, albedo * 1.28 + 0.05, floorLine * detail);
+          albedo = mix(albedo, albedo * 1.28 + 0.05, floorLine * detail * (1.0 - uNight));
           if (ft < 0.18) ao *= mix(1.0, 0.58, detail);
           float wu = max(fwidth(u), 0.01);
           float wf = max(fwidth(ft), 0.01);
-          float win = smoothstep(0.27 - wu, 0.27 + wu, u) * (1.0 - smoothstep(0.73 - wu, 0.73 + wu, u));
+          win = smoothstep(0.27 - wu, 0.27 + wu, u) * (1.0 - smoothstep(0.73 - wu, 0.73 + wu, u));
           win *= smoothstep(0.26 - wf, 0.26 + wf, ft) * (1.0 - smoothstep(0.80 - wf, 0.80 + wf, ft));
+          lit = step(0.48, hash(vec2(floor(bayCoord) + 3.1, floor(floorCoord) + 7.7)));
           vec3 pane = mix(albedo * 0.42, vec3(0.50, 0.63, 0.67), 0.55);
-          vec3 detailed = mix(albedo, pane, win * 0.42 * (1.0 - uNight * 0.2));
-          vec3 averaged = mix(albedo, pane, 0.22 * (1.0 - uNight * 0.2));
+          vec3 detailed = mix(albedo, pane, win * 0.42);
+          vec3 averaged = mix(albedo, pane, 0.22);
           albedo = mix(averaged, detailed, detail);
           albedo *= 1.0 - uWet * 0.12;
-          albedo += vec3(1.0, 0.72, 0.40) * uNight * exp(-vHeight * 3.4) * 0.18;
         } else {
           albedo *= 1.12;
           albedo *= 1.0 - uWet * 0.3;
@@ -458,16 +461,20 @@ export function createDiorama(canvas) {
         albedo += vec3(0.08, 0.07, 0.05) * rim * step(0.5, vKind);
         albedo = paperGrain(albedo, vec2(vAlong, vHeight) * 0.35);
         vec3 col = paperLight(albedo, n, ao, 1.0);
-        if (vKind < 0.5) {
-          float ft = fract(floorCoord);
-          float u = fract(bayCoord);
-          float win = step(0.27, u) * step(u, 0.73) * step(0.26, ft) * step(ft, 0.80);
-          float lit = step(hash(vec2(floor(bayCoord), floor(floorCoord))), 0.22);
-          vec3 glow = mix(vec3(1.0, 0.55, 0.18), vec3(1.0, 0.82, 0.42), hash(vWorld.xz));
-          col += glow * mix(0.18, win * lit, detail) * uNight * 1.15;
+        if (uNight > 0.5) {
+          float moon = clamp(dot(n, normalize(uSunDir)), 0.0, 1.0);
+          vec3 nightWall = mix(vec3(0.016, 0.025, 0.055), vec3(0.041, 0.065, 0.136), moon);
+          nightWall *= mix(0.72, 1.0, ao);
+          col = nightWall;
+          if (vKind > 0.5) col *= 1.12;
+          if (vKind < 0.5) {
+            vec3 glow = mix(vec3(1.0, 0.66, 0.23), vec3(1.0, 0.82, 0.49), hash(vec2(floor(bayCoord), floor(floorCoord))));
+            float pane = win * lit;
+            col += glow * pane * mix(0.62, 1.28, detail);
+            col += vec3(0.12, 0.065, 0.025) * exp(-max(vHeight, 0.0) * 2.4) * 0.34;
+          }
         }
-        col = mix(col, col * 1.35 + albedo * 0.22, uNight);
-        gl_FragColor = vec4(finish(col), 1.0);
+        gl_FragColor = vec4(uNight > 0.5 ? col : finish(col), 1.0);
         #include <colorspace_fragment>
       }
     `,
@@ -514,6 +521,7 @@ export function createDiorama(canvas) {
       ${PAPER_LIGHT}
       void main() {
         vec3 col = paperLight(paperGrain(vColor, vNormalW.xy * 8.0), normalize(vNormalW), 0.96, 1.0);
+        col = mix(col, col * vec3(0.28, 0.36, 0.42), uNight);
         gl_FragColor = vec4(finish(col), 1.0);
         #include <colorspace_fragment>
       }
@@ -532,11 +540,19 @@ export function createDiorama(canvas) {
 
   function paintGround(model, look) {
     const size = 2048;
+    const night = state.time === "night";
+    const ground = night ? "#26334d" : look.ground;
+    const green = night ? "#243848" : look.green;
+    const wood = night ? "#1e3140" : look.wood;
+    const water = night ? "#1d4f63" : look.water;
+    const waterDeep = night ? "#163e50" : look.waterDeep;
+    const road = night ? "#3a4660" : look.road;
+    const arterial = night ? "#46536c" : look.roadArterial || look.road;
     const cnv = document.createElement("canvas");
     cnv.width = size;
     cnv.height = size;
     const ctx = cnv.getContext("2d");
-    ctx.fillStyle = look.ground;
+    ctx.fillStyle = ground;
     ctx.fillRect(0, 0, size, size);
     ctx.save();
     ctx.beginPath();
@@ -557,9 +573,9 @@ export function createDiorama(canvas) {
         ctx.fill();
       }
     };
-    fillRings(model.parks, look.green);
-    fillRings(model.woods, look.wood);
-    fillRings(model.water, look.water);
+    fillRings(model.parks, green);
+    fillRings(model.woods, wood);
+    fillRings(model.water, water);
     const stroke = (items, color) => {
       ctx.strokeStyle = color;
       ctx.lineCap = "round";
@@ -575,9 +591,9 @@ export function createDiorama(canvas) {
         ctx.stroke();
       }
     };
-    stroke(model.waterways, look.waterDeep);
-    stroke((model.roads || []).filter((road) => road.width < 9), look.road);
-    stroke((model.roads || []).filter((road) => road.width >= 9), look.roadArterial || look.road);
+    stroke(model.waterways, waterDeep);
+    stroke((model.roads || []).filter((item) => item.width < 9), road);
+    stroke((model.roads || []).filter((item) => item.width >= 9), arterial);
     ctx.restore();
     if (groundTexture) groundTexture.dispose();
     groundTexture = new THREE.CanvasTexture(cnv);
@@ -806,14 +822,14 @@ export function createDiorama(canvas) {
 
   function makeTreeGeometry() {
     const parts = [];
-    const trunk = new THREE.CylinderGeometry(0.045, 0.06, 0.28, 6);
-    trunk.translate(0, 0.14, 0);
+    const trunk = new THREE.CylinderGeometry(0.05, 0.07, 0.32, 6);
+    trunk.translate(0, 0.16, 0);
     parts.push(paintGeo(trunk, "#8a6240"));
     const canopy = [
-      [0.42, 0.34, 0.2, "#6c9150"],
-      [0.34, 0.26, 0.18, "#88aa5e"],
-      [0.24, 0.16, 0.16, "#6c9150"],
-      [0.14, 0.04, 0.14, "#88aa5e"],
+      [0.5, 0.4, 0.24, "#6c9150"],
+      [0.4, 0.3, 0.22, "#88aa5e"],
+      [0.28, 0.18, 0.18, "#6c9150"],
+      [0.16, 0.05, 0.16, "#88aa5e"],
     ];
     let y = 0.28;
     for (const [rb, rt, h, hex] of canopy) {
@@ -851,25 +867,67 @@ export function createDiorama(canvas) {
     return inside;
   }
 
+  function ringAreaM(ring) {
+    let area = 0;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      area += ring[j].x * ring[i].y - ring[i].x * ring[j].y;
+    }
+    return Math.abs(area) * 0.5;
+  }
+
+  function ringBounds(ring) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const pt of ring) {
+      if (pt.x < minX) minX = pt.x;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.y < minY) minY = pt.y;
+      if (pt.y > maxY) maxY = pt.y;
+    }
+    return { minX, maxX, minY, maxY };
+  }
+
   function placeTrees(model) {
     const trees = [];
-    const step = mobile ? 96 : 70;
-    const halfM = TILE_METERS / 2 - 40;
-    for (let x = -halfM; x <= halfM; x += step) {
-      for (let y = -halfM; y <= halfM; y += step) {
-        const jx = x + (hash2(x, y, 1) - 0.5) * step * 0.7;
-        const jy = y + (hash2(x, y, 2) - 0.5) * step * 0.7;
-        const woods = (model.woods || []).some((ring) => pointInRing(jx, jy, ring));
-        const park = (model.parks || []).some((ring) => pointInRing(jx, jy, ring));
-        const water = (model.water || []).some((ring) => pointInRing(jx, jy, ring));
-        if (water) continue;
-        const p = woods ? 0.55 : park ? 0.22 : 0.04;
-        if (hash2(jx, jy, 3) > p) continue;
-        const blocked = model.buildings.some((b) => pointInRing(jx, jy, b.rings[0]));
-        if (blocked) continue;
-        trees.push({ x: jx, y: jy, s: (0.38 + hash2(jx, jy, 4) * 0.16) * 8.4, yaw: hash2(jx, jy, 5) * Math.PI * 2 });
+    const groves = model.groves || model.woods || [];
+    const open = (x, y) => {
+      if ((model.water || []).some((ring) => pointInRing(x, y, ring))) return false;
+      if (model.buildings.some((b) => pointInRing(x, y, b.rings[0]))) return false;
+      return groves.some((ring) => pointInRing(x, y, ring));
+    };
+    groves.forEach((ring, gi) => {
+      if (!ring?.length) return;
+      const area = ringAreaM(ring);
+      if (area < 80) return;
+      const clusters = Math.max(1, Math.min(mobile ? 3 : 5, Math.round(area / 22000) || 1));
+      const box = ringBounds(ring);
+      for (let c = 0; c < clusters; c++) {
+        let jx = 0;
+        let jy = 0;
+        let found = false;
+        for (let attempt = 0; attempt < 10; attempt++) {
+          const sx = box.minX + hash2(gi, c * 17 + attempt, 1) * (box.maxX - box.minX);
+          const sy = box.minY + hash2(gi, c * 17 + attempt, 2) * (box.maxY - box.minY);
+          if (!open(sx, sy) || !pointInRing(sx, sy, ring)) continue;
+          jx = sx;
+          jy = sy;
+          found = true;
+          break;
+        }
+        if (!found) continue;
+        const count = 2 + Math.floor(hash2(jx, jy, 6) * 2);
+        for (let k = 0; k < count; k++) {
+          const tx = jx + (hash2(jx, jy, 10 + k) - 0.5) * 14;
+          const ty = jy + (hash2(jx, jy, 20 + k) - 0.5) * 14;
+          if (!open(tx, ty) || !pointInRing(tx, ty, ring)) continue;
+          const base = (0.38 + hash2(tx, ty, 4) * 0.16) * 8.4 * 0.33;
+          const vary = 0.8 + hash2(tx, ty, 7) * 0.45;
+          trees.push({ x: tx, y: ty, s: base * vary, yaw: hash2(tx, ty, 5) * Math.PI * 2 });
+        }
       }
-    }
+    });
     if (!trees.length) return;
     const mesh = new THREE.InstancedMesh(makeTreeGeometry(), treeMat, trees.length);
     mesh.castShadow = false;
@@ -898,6 +956,8 @@ export function createDiorama(canvas) {
   function rebuildProcedural(styleKey, power) {
     clearCity();
     const look = lookFor(styleKey, state.zip);
+    state.model = null;
+    state.look = look;
     paintLook(look);
     const lots = [];
     const n = 16;
@@ -929,6 +989,8 @@ export function createDiorama(canvas) {
   function mountOsm(model, styleKey) {
     clearCity();
     const look = lookFor(styleKey, state.zip);
+    state.model = model;
+    state.look = look;
     paintGround(model, look);
     mountBuildings(model.buildings, look);
     placeTrees(model);
@@ -950,11 +1012,17 @@ export function createDiorama(canvas) {
       page.lerp(new THREE.Color("#dfe5ea"), 0.55);
       shade.lerp(new THREE.Color("#9fadba"), 0.55);
     } else if (state.weather === "rain") {
-      const rainMix = state.time === "night" ? 0.22 : 0.72;
-      page.lerp(new THREE.Color("#b9c0c4"), rainMix);
-      shade.lerp(new THREE.Color("#7e878e"), rainMix);
-      sunI *= state.time === "night" ? 0.7 : 0.28;
+      if (state.time === "night") {
+        page.lerp(new THREE.Color("#10192d"), 0.35);
+        shade.lerp(new THREE.Color("#0a1122"), 0.4);
+        sunI *= 0.82;
+      } else {
+        page.lerp(new THREE.Color("#b9c0c4"), 0.72);
+        shade.lerp(new THREE.Color("#7e878e"), 0.72);
+        sunI *= 0.28;
+      }
     }
+    if (state.model && state.look) paintGround(state.model, state.look);
     scene.background.copy(page);
     pageMat.uniforms.uPage.value.copy(page);
     pageMat.uniforms.uShade.value.copy(shade);

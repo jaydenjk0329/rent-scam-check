@@ -1,4 +1,4 @@
-import { VectorTile } from "@mapbox/vector-tile";
+import { VectorTile, classifyRings } from "@mapbox/vector-tile";
 import { PbfReader } from "pbf";
 
 export const TILE_METERS = 2400;
@@ -9,7 +9,8 @@ const CLIP_HALF_SCALE = 0.996;
 const MIN_AREA_M2 = 14;
 const MIN_WIDTH_M = 2.5;
 const SIMPLIFY_M = 0.5;
-const CACHE_PREFIX = "rent-osm-v8:";
+const CACHE_PREFIX = "rent-osm-v10:";
+const BUILDING_BUDGET = 1600;
 
 export const ICONIC = {
   tokyo: { lat: 35.6895, lon: 139.6917 },
@@ -156,6 +157,23 @@ function ringToLocal(ring, z, x, y, extent, originLat, originLon) {
     const ll = tileToLonLat(z, x, y, pt.x, pt.y, extent);
     return projectLocal(ll.lat, ll.lon, originLat, originLon);
   });
+}
+
+function ringHitsBoard(ring, half) {
+  for (const pt of ring) {
+    if (Math.abs(pt.x) <= half && Math.abs(pt.y) <= half) return true;
+  }
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const pt of ring) {
+    if (pt.x < minX) minX = pt.x;
+    if (pt.x > maxX) maxX = pt.x;
+    if (pt.y < minY) minY = pt.y;
+    if (pt.y > maxY) maxY = pt.y;
+  }
+  return minX <= half && maxX >= -half && minY <= half && maxY >= -half;
 }
 
 function centroid(ring) {
@@ -355,6 +373,10 @@ const ROAD_WIDTH = {
 
 const PARK_LANDUSE = new Set(["park", "grass", "wood", "forest", "garden", "recreation_ground", "village_green", "cemetery", "pitch"]);
 const PARK_COVER = new Set(["grass", "wood", "forest", "scrub"]);
+const PARK_LAYER = new Set(["park", "garden", "playground", "wood", "forest", "zoo"]);
+const GROVE_LANDUSE = new Set(["park", "garden", "wood", "forest"]);
+const GROVE_COVER = new Set(["wood", "forest"]);
+const GROVE_PARK = new Set(["park", "garden", "wood", "forest"]);
 
 function hash01(x, y) {
   const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
@@ -371,26 +393,28 @@ function collectFromTile(tile, spec, originLat, originLon, half, bag) {
       const geom = feature.loadGeometry();
       if (!geom.length) continue;
       const extent = feature.extent || 4096;
-      const rawCentroid = centroid(geom[0]);
-      if (rawCentroid.x < 0 || rawCentroid.x > extent || rawCentroid.y < 0 || rawCentroid.y > extent) continue;
-      const rings = geom.map((ring) => simplifyRing(ringToLocal(ring, z, x, y, extent, originLat, originLon), SIMPLIFY_M));
-      if (!rings.length) continue;
-      const c0 = centroid(rings[0]);
-      if (Math.abs(c0.x) > half + 40 || Math.abs(c0.y) > half + 40) continue;
-      const area = ringArea(rings[0]);
-      if (area < MIN_AREA_M2 || isCardboardSliver(rings[0])) continue;
-      const c = centroid(rings[0]);
       const rawHeight = Number(feature.properties.render_height);
       const minHeight = Number(feature.properties.render_min_height) || 0;
-      bag.buildings.push({
-        rings,
-        rawHeight: Number.isFinite(rawHeight) ? rawHeight : 0,
-        height: Number.isFinite(rawHeight) ? rawHeight : 0,
-        minHeight: Math.max(0, minHeight),
-        area,
-        cx: c.x,
-        cy: c.y,
-      });
+      for (const polygon of classifyRings(geom)) {
+        if (!polygon.length) continue;
+        const rawCentroid = centroid(polygon[0]);
+        if (rawCentroid.x < 0 || rawCentroid.x > extent || rawCentroid.y < 0 || rawCentroid.y > extent) continue;
+        const rings = polygon.map((ring) => simplifyRing(ringToLocal(ring, z, x, y, extent, originLat, originLon), SIMPLIFY_M));
+        if (!rings.length) continue;
+        if (!ringHitsBoard(rings[0], half + 40)) continue;
+        const area = ringArea(rings[0]);
+        if (area < MIN_AREA_M2 || isCardboardSliver(rings[0])) continue;
+        const c = centroid(rings[0]);
+        bag.buildings.push({
+          rings,
+          rawHeight: Number.isFinite(rawHeight) ? rawHeight : 0,
+          height: Number.isFinite(rawHeight) ? rawHeight : 0,
+          minHeight: Math.max(0, minHeight),
+          area,
+          cx: c.x,
+          cy: c.y,
+        });
+      }
     }
   }
 
@@ -400,8 +424,10 @@ function collectFromTile(tile, spec, originLat, originLon, half, bag) {
       const feature = water.feature(i);
       if (feature.type !== 3) continue;
       const geom = feature.loadGeometry();
-      for (const ring of geom) {
-        bag.water.push(ringToLocal(ring, z, x, y, feature.extent, originLat, originLon));
+      const extent = feature.extent || 4096;
+      for (const polygon of classifyRings(geom)) {
+        if (!polygon.length) continue;
+        bag.water.push(ringToLocal(polygon[0], z, x, y, extent, originLat, originLon));
       }
     }
   }
@@ -421,26 +447,34 @@ function collectFromTile(tile, spec, originLat, originLon, half, bag) {
     }
   }
 
-  const addPark = (feature, woods = false) => {
+  const addPark = (feature, woods = false, grove = false) => {
     if (feature.type !== 3) return;
     const geom = feature.loadGeometry();
-    for (const ring of geom) {
-      const local = ringToLocal(ring, z, x, y, feature.extent, originLat, originLon);
+    const extent = feature.extent || 4096;
+    for (const polygon of classifyRings(geom)) {
+      if (!polygon.length) continue;
+      const local = ringToLocal(polygon[0], z, x, y, extent, originLat, originLon);
       bag.parks.push(local);
       if (woods) bag.woods.push(local);
+      if (grove || woods) bag.groves.push(local);
     }
   };
 
   const park = tile.layers.park;
   if (park) {
-    for (let i = 0; i < park.length; i++) addPark(park.feature(i));
+    for (let i = 0; i < park.length; i++) {
+      const feature = park.feature(i);
+      const klass = feature.properties.class;
+      if (klass && !PARK_LAYER.has(klass)) continue;
+      addPark(feature, klass === "wood" || klass === "forest", !klass || GROVE_PARK.has(klass));
+    }
   }
   const landuse = tile.layers.landuse;
   if (landuse) {
     for (let i = 0; i < landuse.length; i++) {
       const feature = landuse.feature(i);
       if (PARK_LANDUSE.has(feature.properties.class)) {
-        addPark(feature, feature.properties.class === "wood" || feature.properties.class === "forest");
+        addPark(feature, feature.properties.class === "wood" || feature.properties.class === "forest", GROVE_LANDUSE.has(feature.properties.class));
       }
     }
   }
@@ -449,7 +483,7 @@ function collectFromTile(tile, spec, originLat, originLon, half, bag) {
     for (let i = 0; i < landcover.length; i++) {
       const feature = landcover.feature(i);
       if (PARK_COVER.has(feature.properties.class)) {
-        addPark(feature, feature.properties.class === "wood" || feature.properties.class === "forest");
+        addPark(feature, feature.properties.class === "wood" || feature.properties.class === "forest", GROVE_COVER.has(feature.properties.class));
       }
     }
   }
@@ -522,6 +556,32 @@ function clipBuilding(building, half) {
   };
 }
 
+function takeBuildings(buildings, half, budget) {
+  if (buildings.length <= budget) return buildings;
+  const cells = 12;
+  const buckets = Array.from({ length: cells * cells }, () => []);
+  for (const building of buildings) {
+    const ix = clamp(Math.floor(((building.cx / half) + 1) * 0.5 * cells), 0, cells - 1);
+    const iy = clamp(Math.floor(((building.cy / half) + 1) * 0.5 * cells), 0, cells - 1);
+    buckets[iy * cells + ix].push(building);
+  }
+  for (const bucket of buckets) bucket.sort((a, b) => b.area - a.area || b.height - a.height);
+  const kept = [];
+  let rank = 0;
+  let added = true;
+  while (kept.length < budget && added) {
+    added = false;
+    for (const bucket of buckets) {
+      if (rank >= bucket.length) continue;
+      kept.push(bucket[rank]);
+      added = true;
+      if (kept.length >= budget) break;
+    }
+    rank += 1;
+  }
+  return kept;
+}
+
 function cropBag(bag, half) {
   const clipped = [];
   for (const b of bag.buildings) {
@@ -529,7 +589,8 @@ function cropBag(bag, half) {
     if (next) clipped.push(next);
   }
   estimateHeights(clipped, half);
-  const buildings = clipped.map((b) => ({
+  const kept = takeBuildings(clipped, half, BUILDING_BUDGET);
+  const buildings = kept.map((b) => ({
     rings: b.rings.map(roundRing),
     height: b.height,
     minHeight: b.minHeight,
@@ -538,6 +599,7 @@ function cropBag(bag, half) {
   const water = bag.water.map((ring) => clipRingToSquare(ring, half)).filter((ring) => ring.length >= 4).map(roundRing);
   const parks = bag.parks.map((ring) => clipRingToSquare(ring, half)).filter((ring) => ring.length >= 4).map(roundRing);
   const woods = (bag.woods || []).map((ring) => clipRingToSquare(ring, half)).filter((ring) => ring.length >= 4).map(roundRing);
+  const groves = (bag.groves || []).map((ring) => clipRingToSquare(ring, half)).filter((ring) => ring.length >= 4).map(roundRing);
   const waterways = bag.waterways
     .map((w) => ({ line: clipLineToSquare(w.line, half), width: w.width }))
     .filter((w) => w.line.length >= 2)
@@ -546,7 +608,7 @@ function cropBag(bag, half) {
     .map((r) => ({ line: clipLineToSquare(r.line, half), width: r.width }))
     .filter((r) => r.line.length >= 2)
     .map((r) => ({ line: roundRing(r.line), width: r.width }));
-  return { buildings, water, parks, woods, waterways, roads };
+  return { buildings, water, parks, woods, groves, waterways, roads };
 }
 
 function serializeBag(model) {
@@ -560,6 +622,7 @@ function serializeBag(model) {
     waterways: model.waterways,
     parks: model.parks,
     woods: model.woods || [],
+    groves: model.groves || [],
     roads: model.roads,
   };
 }
@@ -579,13 +642,14 @@ function hydrate(model) {
     waterways: model.waterways.map((w) => ({ line: restoreRing(w.line), width: w.width })),
     parks: model.parks.map(restoreRing),
     woods: (model.woods || []).map(restoreRing),
+    groves: (model.groves || []).map(restoreRing),
     roads: model.roads.map((r) => ({ line: restoreRing(r.line), width: r.width })),
   };
 }
 
 export async function loadNeighborhood(lat, lon, { signal, half = BOARD_HALF } = {}) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-    return { lat, lon, half, buildings: [], water: [], waterways: [], parks: [], woods: [], roads: [], sparse: true };
+    return { lat, lon, half, buildings: [], water: [], waterways: [], parks: [], woods: [], groves: [], roads: [], sparse: true };
   }
   const key = cacheKey(lat, lon);
   if (memory.has(key)) return hydrate(memory.get(key));
@@ -596,7 +660,7 @@ export async function loadNeighborhood(lat, lon, { signal, half = BOARD_HALF } =
   }
 
   const tiles = coveringTiles(lat, lon, FETCH_METERS / 2, 14);
-  const raw = { lat, lon, half, buildings: [], water: [], waterways: [], parks: [], woods: [], roads: [] };
+  const raw = { lat, lon, half, buildings: [], water: [], waterways: [], parks: [], woods: [], groves: [], roads: [] };
   const loaded = await Promise.all(tiles.map((spec) => fetchTile(spec.z, spec.x, spec.y, signal)));
   loaded.forEach((tile, i) => collectFromTile(tile, tiles[i], lat, lon, half, raw));
   const cropped = cropBag(raw, half);
@@ -660,7 +724,7 @@ export async function loadDioramaModel(tab, record, { signal } = {}) {
     return { ...model, drawn: tab };
   }
   if (!record || !Number.isFinite(record.lat) || !Number.isFinite(record.lon)) {
-    return { lat: 0, lon: 0, half: BOARD_HALF, buildings: [], water: [], waterways: [], parks: [], woods: [], roads: [], sparse: true };
+    return { lat: 0, lon: 0, half: BOARD_HALF, buildings: [], water: [], waterways: [], parks: [], woods: [], groves: [], roads: [], sparse: true };
   }
   const local = await loadNeighborhood(record.lat, record.lon, { signal });
   if (!weakSkyline(local)) return { ...local, drawn: "zip" };

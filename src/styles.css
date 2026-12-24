@@ -53,6 +53,16 @@ button { cursor: pointer; }
   inset: 0;
   background: var(--page, var(--bg));
 }
+.stage-wrap::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at 50% 42%, rgba(24, 36, 62, 0) 42%, rgba(16, 25, 45, 0.72) 100%);
+}
+body[data-time="night"] .stage-wrap::after { opacity: 1; }
 #stage {
   position: absolute;
   inset: 0;
@@ -130,8 +140,11 @@ button { cursor: pointer; }
 .hud {
   right: 24px;
   left: auto;
-  bottom: 148px;
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-48%);
   width: min(380px, calc(100vw - 48px));
+  max-height: calc(100vh - 220px);
   padding: 16px 16px 14px;
   border-radius: 22px;
 }
