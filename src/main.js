@@ -3,7 +3,7 @@ import "@fontsource/permanent-marker/400.css";
 import "./styles.css";
 import { createDiorama } from "./diorama.js";
 import { bedroomLabel, lookupZip, medianFor } from "./lookup.js";
-import { annualLine, billCount, colorForRatio, deltaLine, scamScore, scoreForRatio, stretchLine, tierForRatio, usd, verdictFor } from "./score.js";
+import { annualLine, billCount, colorForRatio, deltaLine, scamScore, scoreForRatio, shortStretch, stretchLine, tierForRatio, usd, verdictFor } from "./score.js";
 import { cityOffers } from "./compare.js";
 import { escapeHatch, nationalReach } from "./insights.js";
 import { challengeUrl, encodeCheck, parseLocation, tweetText, tweetUrl } from "./links.js";
@@ -25,7 +25,10 @@ const EXAMPLES = [
 ];
 const SKIES = ["day", "golden", "night", "rain", "snow"];
 
-const diorama = createDiorama($("stage"), { reducedMotion });
+const diorama = createDiorama($("stage"), {
+  reducedMotion,
+  onSettle: () => $("slap").classList.remove("aside"),
+});
 const state = {
   data: null,
   phase: "ask",
@@ -64,15 +67,17 @@ function tween(seconds, paint, mine) {
 
 /* ---------- layout ---------- */
 function layout(snap = false) {
+  // The unfolded sheet covers the city; leave the view as it was underneath.
+  if (document.body.hasAttribute("data-open")) return;
   const box = $("sign").getBoundingClientRect();
   const tall = $("stage").clientHeight;
   const inset = phone.matches
-    ? { left: 12, right: 12, top: state.phase === "ask" && !state.record ? 60 : 84, bottom: tall - box.top + 6 }
+    ? { left: 2, right: 2, top: state.phase === "ask" && !state.record ? 48 : 92, bottom: tall - box.top + (state.phase === "result" ? 16 : 6) }
     : { left: box.right + 12, right: 34, top: 44, bottom: tall - innerHeight + 74 };
   diorama.setInset(inset, snap);
   const css = document.documentElement.style;
   css.setProperty("--cx", `${(inset.left + innerWidth - inset.right) / 2}px`);
-  css.setProperty("--cy", `${inset.top + (tall - inset.top - inset.bottom) * (phone.matches ? 0.76 : 0.76)}px`);
+  css.setProperty("--cy", `${inset.top + (tall - inset.top - inset.bottom) * (phone.matches ? 0.93 : 0.76)}px`);
   css.setProperty("--cw", `${innerWidth - inset.left - inset.right}px`);
   css.setProperty("--cb", `${phone.matches ? inset.bottom + 2 : 26}px`);
 }
@@ -114,8 +119,10 @@ async function showPlace(place, record) {
 function caption() {
   const el = $("caption");
   const r = state.result;
+  const abroad = state.place !== "home" && state.offers?.[state.place]?.city;
+  $("where2").textContent = abroad || (state.record ? `${state.record.city}, ${state.record.state} ${state.record.zip}` : "");
   if (state.phase === "ask") {
-    el.textContent = state.record ? `${state.record.city}, ${state.record.state} ${state.record.zip}` : "";
+    el.textContent = "";
     return;
   }
   if (!r || !live.landed) {
@@ -123,10 +130,10 @@ function caption() {
     return;
   }
   if (state.place !== "home") {
-    const o = cityOffers(state.data, state.rent, state.br)[state.place];
+    const o = state.offers[state.place];
     const left = state.rent - o.usd;
     el.textContent = o.covers
-      ? `${o.city}: ${o.label}, ${usd(o.usd)} a month.${left > 50 ? ` You'd keep ${usd(left)}.` : ""}`
+      ? `${phone.matches ? "" : `${o.city}: `}${o.label}, ${usd(o.usd)} a month.${left > 50 ? ` You'd keep ${usd(left)}.` : ""}`
       : `Even ${o.city} wants ${usd(o.usd)} for a ${o.label}.`;
     return;
   }
@@ -135,7 +142,10 @@ function caption() {
     town: ` ZIP ${r.zip} is mostly open land, so this is the center of ${state.record.city}.`,
     "stand-in": " The map didn't load, so these are stand-in blocks.",
   };
-  el.textContent = stretchLine(r) + (notes[state.drawn] || "");
+  const extra = (notes[state.drawn] || "").trim();
+  $("note").textContent = extra;
+  $("note").hidden = !extra;
+  el.textContent = phone.matches ? shortStretch(r) : `${stretchLine(r)} ${extra}`.trim();
 }
 
 /* ---------- one number drives everything ---------- */
@@ -175,11 +185,19 @@ function check() {
   return { result: state.result, brLabel: bedroomLabel(state.br), record: state.record };
 }
 
+function paintWho() {
+  const { city, state: st, zip } = state.record;
+  const rent = usd(state.result.rent);
+  $("who").textContent = `${rent} for a ${bedroomLabel(state.br)} in ${city}, ${st} ${zip}`;
+  $("youPay").innerHTML = `You pay <b>${rent}</b>`;
+  state.offers = cityOffers(state.data, state.rent, state.br);
+}
+
 function writeCopy() {
   const r = state.result;
-  const { city, state: st, zip, source } = state.record;
+  const { city, zip, source } = state.record;
   const br = bedroomLabel(state.br);
-  $("who").textContent = `${usd(r.rent)} for a ${br} in ${city}, ${st} ${zip}`;
+  paintWho();
   $("typical").textContent = usd(r.typical);
   $("tier").textContent = r.tier.label;
   $("delta").textContent = deltaLine(r);
@@ -207,7 +225,7 @@ function writeCopy() {
       gap > 0 ? `Your friend scored ${f.result.score}. You're being scammed ${gap} points harder.` : gap < 0 ? `Your friend scored ${f.result.score}. They're the one being robbed. Be kind.` : `Your friend also scored ${f.result.score}. Unionize.`;
   }
 
-  const offers = cityOffers(state.data, r.rent, state.br);
+  const { offers } = state;
   const rows = ["tokyo", "paris", "austin"].filter((k) => !(k === "austin" && city === "Austin"));
   $("abroad").innerHTML = rows
     .map((k) => {
@@ -221,6 +239,7 @@ function writeCopy() {
 function setPhase(phase) {
   state.phase = phase;
   document.body.dataset.phase = phase;
+  openSheet(false);
   $("ask").hidden = phase !== "ask";
   $("result").hidden = phase === "ask";
   $("sign").scrollTop = 0;
@@ -375,6 +394,26 @@ $("again").addEventListener("click", () => {
 });
 
 /* ---------- the toy ---------- */
+// iOS only moves a range input when the finger lands exactly on its thumb. Let the whole bar drag.
+{
+  const bar = $("slide");
+  const follow = (e) => {
+    const box = bar.getBoundingClientRect();
+    const t = Math.min(1, Math.max(0, (e.clientX - box.left - 11) / (box.width - 22)));
+    bar.value = Number(bar.min) + t * (bar.max - bar.min);
+    bar.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  bar.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" || state.phase !== "result") return;
+    e.preventDefault();
+    bar.setPointerCapture(e.pointerId);
+    follow(e);
+  });
+  bar.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse" && bar.hasPointerCapture(e.pointerId)) follow(e);
+  });
+  bar.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+}
 let settle = 0;
 $("slide").addEventListener("input", (e) => {
   if (state.phase !== "result") return;
@@ -395,7 +434,7 @@ $("slide").addEventListener("input", (e) => {
     sound.slam();
     diorama.slam();
   }
-  $("who").textContent = `${usd(r.rent)} for a ${bedroomLabel(state.br)} in ${state.record.city}, ${state.record.state} ${state.record.zip}`;
+  paintWho();
   $("tier").textContent = r.tier.label;
   $("delta").textContent = deltaLine(r);
   $("annual").textContent = annualLine(r);
@@ -412,6 +451,7 @@ $("slide").addEventListener("input", (e) => {
 
 function goPlace(place) {
   state.place = place;
+  labelMore();
   document.querySelectorAll("#abroad button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.place === place)));
   const r = state.result;
   if (place === "home") {
@@ -433,6 +473,7 @@ $("abroad").addEventListener("click", (e) => {
   if (!b || state.phase !== "result") return;
   sound.tap();
   goPlace(state.place === b.dataset.place ? "home" : b.dataset.place);
+  if (phone.matches) openSheet(false);
 });
 $("hatch").addEventListener("click", (e) => {
   const b = e.target.closest("button");
@@ -442,9 +483,28 @@ $("hatch").addEventListener("click", (e) => {
   reveal();
 });
 
+/** On a phone the result is a short sheet. This unfolds the rest of it. */
+function openSheet(open) {
+  document.body.toggleAttribute("data-open", open);
+  $("more").setAttribute("aria-expanded", String(open));
+  labelMore();
+  $("sign").scrollTop = 0;
+}
+function labelMore() {
+  const open = document.body.hasAttribute("data-open");
+  $("more").textContent = open ? "Back to the city" : state.place !== "home" ? "Back to my block" : "More about this rent";
+}
+$("more").addEventListener("click", () => {
+  sound.tap();
+  if (state.place !== "home" && !document.body.hasAttribute("data-open")) return goPlace("home");
+  openSheet(!document.body.hasAttribute("data-open"));
+});
+
 // Grabbing the model takes the sign down so nothing is in the way.
 $("stage").addEventListener("pointerdown", () => {
-  if (state.phase === "result") $("slap").classList.add("aside");
+  if (state.phase !== "result") return;
+  $("slap").classList.add("aside");
+  if (phone.matches) openSheet(false);
 });
 
 /* ---------- sharing ---------- */
@@ -533,6 +593,7 @@ $("clip").addEventListener("click", async () => {
   const mine = ++run;
   if (state.place !== "home") {
     state.place = "home";
+    labelMore();
     writeCopy();
     await showPlace("home", state.record);
   }

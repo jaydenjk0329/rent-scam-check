@@ -127,3 +127,11 @@ test("sketches homes only along dense, unmapped residential streets", () => {
   const lake = [{ x: -400, y: -400 }, { x: 400, y: -400 }, { x: 400, y: 400 }, { x: -400, y: 400 }];
   assert.equal(sketchHomes({ roads: grid, buildings: [], water: [lake], half: 1200 }).length, 0);
 });
+
+test("too many homes are thinned evenly instead of leaving one side bare", () => {
+  const grid = Array.from({ length: 30 }, (_, i) => ({ width: 6, line: [{ x: -1000, y: -1000 + i * 68 }, { x: 1000, y: -1000 + i * 68 }] }));
+  const homes = sketchHomes({ roads: grid, buildings: [], half: 1200, limit: 400 });
+  assert.equal(homes.length, 400);
+  const north = homes.filter((h) => h.rings[0][0].y > 0).length;
+  assert.ok(north > 140 && north < 260, String(north));
+});

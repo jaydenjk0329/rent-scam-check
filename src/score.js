@@ -133,3 +133,9 @@ export function stretchLine(result) {
     ? `Buildings stretched ${result.pct}% taller, because your rent is ${result.pct}% higher.`
     : `Buildings squashed ${-result.pct}%, because your rent is ${-result.pct}% lower.`;
 }
+
+/** The same claim, short enough for one line on a phone. */
+export function shortStretch(result) {
+  if (Math.abs(result.pct) < 2) return "Normal height. So is your rent.";
+  return result.pct > 0 ? `${result.pct}% taller, like your rent.` : `${-result.pct}% shorter, like your rent.`;
+}
