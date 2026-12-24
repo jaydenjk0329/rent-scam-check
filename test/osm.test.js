@@ -36,9 +36,17 @@ test("rejects razor-thin OSM footprints that read as cardboard", () => {
   const ribbon = [
     { x: 0, y: 0 },
     { x: 28, y: 0 },
-    { x: 28, y: 3.2 },
-    { x: 0, y: 3.2 },
+    { x: 28, y: 3.0 },
+    { x: 0, y: 3.0 },
     { x: 0, y: 0 },
   ];
   assert.equal(isCardboardSliver(ribbon), true);
+  const wing = [
+    { x: 0, y: 0 },
+    { x: 22, y: 0 },
+    { x: 22, y: 6 },
+    { x: 0, y: 6 },
+    { x: 0, y: 0 },
+  ];
+  assert.equal(isCardboardSliver(wing), false);
 });

@@ -10,12 +10,13 @@ const GROUND_Y = 0.22;
 
 const LOOKS = {
   america: {
-    ground: "#dccfba",
-    green: "#8fa867",
-    wood: "#5b8055",
-    road: "#9b9088",
-    water: "#4c9aa3",
-    waterDeep: "#2b7184",
+    ground: "#e5dac6",
+    green: "#8fab67",
+    wood: "#6f9458",
+    road: "#b0a695",
+    roadArterial: "#948b7c",
+    water: "#4da0a8",
+    waterDeep: "#2f7d8c",
     walls: ["#ecdcc4", "#d9b596", "#bf7a5d", "#a85f49", "#f2e8d8", "#c9b7a2", "#8f9c9a"],
     towers: ["#dccbb4", "#b9c3c4", "#8ea2a8", "#c69a7c", "#efe4d2", "#6f858c"],
     roofs: ["#e9ddca", "#cdbda8", "#a99c8d", "#8e8a82"],
@@ -23,12 +24,13 @@ const LOOKS = {
     pitch: 0.5,
   },
   desert: {
-    ground: "#e6d3ab",
-    green: "#a0ab68",
+    ground: "#e5dac6",
+    green: "#8fab67",
     wood: "#7d8d58",
-    road: "#9b9088",
-    water: "#4c9aa3",
-    waterDeep: "#2b7184",
+    road: "#b0a695",
+    roadArterial: "#948b7c",
+    water: "#4da0a8",
+    waterDeep: "#2f7d8c",
     walls: ["#f2e0bd", "#e6cb9f", "#d9b485", "#f7ecd6", "#cfa377"],
     towers: ["#f0e6d3", "#a9bfc6", "#d9c6a5", "#7f9ea9"],
     roofs: ["#f0e0c0", "#dcc29a", "#cbb089"],
@@ -36,12 +38,13 @@ const LOOKS = {
     pitch: 0.28,
   },
   france: {
-    ground: "#e2d6c2",
-    green: "#8fa867",
-    wood: "#5b8055",
-    road: "#9b9088",
-    water: "#4c9aa3",
-    waterDeep: "#2b7184",
+    ground: "#e5dac6",
+    green: "#8fab67",
+    wood: "#6f9458",
+    road: "#b0a695",
+    roadArterial: "#948b7c",
+    water: "#4da0a8",
+    waterDeep: "#2f7d8c",
     walls: ["#f3e7d0", "#ecdcc0", "#e6d2b2", "#f7eedd", "#dfc9a8"],
     towers: ["#f3e7d0", "#ecdcc0", "#e6d2b2", "#dccbb4"],
     roofs: ["#8b98a3", "#7d8b97", "#99a4ac"],
@@ -49,12 +52,13 @@ const LOOKS = {
     pitch: 1,
   },
   east: {
-    ground: "#dccfba",
-    green: "#8fa867",
-    wood: "#5b8055",
-    road: "#9b9088",
-    water: "#4c9aa3",
-    waterDeep: "#2b7184",
+    ground: "#e5dac6",
+    green: "#8fab67",
+    wood: "#6f9458",
+    road: "#b0a695",
+    roadArterial: "#948b7c",
+    water: "#4da0a8",
+    waterDeep: "#2f7d8c",
     walls: ["#eee5d6", "#d8d2c6", "#c9b9a6", "#e3cfb6", "#b8bdb8", "#cf9d80"],
     towers: ["#eee5d6", "#d8d2c6", "#c9b9a6", "#b8bdb8"],
     roofs: ["#d6cfc2", "#a8aaa5", "#8f9694", "#bfae98"],
@@ -156,12 +160,12 @@ const PAPER_LIGHT = `
   vec3 paperLight(vec3 albedo, vec3 n, float ao, float shadow) {
     float ndl = clamp(dot(n, uSunDir), 0.0, 1.0);
     float wrap = clamp((ndl + 0.02) / 1.02, 0.0, 1.0);
-    vec3 coolShade = mix(uBounceColor * vec3(0.72, 0.80, 0.96), uSkyColor * vec3(0.78, 0.88, 1.08), 0.62);
-    vec3 amb = mix(coolShade, uSkyColor, clamp(n.y * 0.72 + 0.22, 0.0, 1.0));
-    float aoc = pow(ao, 1.0 + (1.0 - albedo.r) * 0.55);
-    vec3 lit = albedo * (amb * aoc * 0.62 + uSunColor * wrap * shadow * 1.28 * mix(1.0, ao, 0.28));
-    lit = mix(lit, lit * vec3(0.74, 0.84, 1.02), (1.0 - wrap) * 0.42);
-    lit *= mix(0.7, 1.0, shadow);
+    vec3 warmShade = mix(uBounceColor, uSkyColor, 0.45);
+    vec3 amb = mix(warmShade, uSkyColor, clamp(n.y * 0.7 + 0.25, 0.0, 1.0));
+    float aoc = pow(ao, 1.0 + (1.0 - albedo.r) * 0.4);
+    vec3 lit = albedo * (amb * aoc * 1.05 + uSunColor * wrap * shadow * 0.92 * mix(1.0, ao, 0.22));
+    lit = mix(lit, lit * vec3(0.9, 0.88, 0.84), (1.0 - wrap) * 0.22);
+    lit = mix(lit * vec3(0.86, 0.82, 0.76), lit, shadow);
     return lit;
   }
   vec3 finish(vec3 c) {
@@ -212,7 +216,9 @@ export function createDiorama(canvas) {
   let tapStart = null;
   let pinched = false;
 
-  const sun = new THREE.DirectionalLight("#fff3e2", 1.2);
+  const hemi = new THREE.HemisphereLight("#f5f0e6", "#d8ccb8", 1.15);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight("#fff3e2", 1.05);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.near = 8;
@@ -223,7 +229,8 @@ export function createDiorama(canvas) {
   sun.shadow.camera.bottom = -46;
   sun.shadow.bias = -0.0008;
   sun.shadow.normalBias = 0.08;
-  sun.shadow.radius = 3.2;
+  sun.shadow.radius = 3.6;
+  sun.shadow.intensity = 0.55;
   sun.shadow.camera.updateProjectionMatrix();
   scene.add(sun);
   scene.add(sun.target);
@@ -266,39 +273,44 @@ export function createDiorama(canvas) {
         float contact = smoothstep(3.2, -0.2, boxSdf(p, vec2(30.6)));
         float k = clamp(shadow * 0.62 + contact * contact * 0.34, 0.0, 0.85);
         gl_FragColor = vec4(uShade, k);
+        #include <colorspace_fragment>
       }
     `,
   });
   const page = new THREE.Mesh(new THREE.PlaneGeometry(92, 92), pageMat);
   page.rotation.x = -Math.PI / 2;
-  page.position.y = -2.35;
+  page.position.y = -2.62;
   scene.add(page);
 
   const plinth = new THREE.Group();
   scene.add(plinth);
-  const sheetColors = ["#3a444b", "#646a66", "#9a8e76", "#c2ae8b", "#dccba9"];
+  const sheetColors = ["#c4b193", "#d2c0a2", "#e0cfb2", "#eadcc4", "#f3ead8"];
   for (let i = 0; i < 5; i++) {
-    const inset = hash2(i, 2, 3) * 0.08;
+    const inset = hash2(i, 2, 3) * 0.06;
     const mesh = new THREE.Mesh(
-      new THREE.BoxGeometry(BOARD + 1.6 - inset, 0.28, BOARD + 1.6 - inset),
+      new THREE.BoxGeometry(BOARD + 1.8 - inset, 0.5, BOARD + 1.8 - inset),
       new THREE.MeshLambertMaterial({ color: sheetColors[i] }),
     );
-    mesh.position.y = -1.55 + i * 0.3;
+    mesh.position.y = -2.15 + i * 0.52;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     plinth.add(mesh);
   }
 
   const groundMat = new THREE.ShaderMaterial({
-    uniforms: {
-      uMap: { value: null },
-      uSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
-      uSunColor: { value: new THREE.Color("#fff3e2") },
-      uSkyColor: { value: new THREE.Color("#d6e2ec") },
-      uBounceColor: { value: new THREE.Color("#e2cba9") },
-      uNight: { value: 0 },
-      uWet: { value: 0 },
-    },
+    lights: true,
+    uniforms: THREE.UniformsUtils.merge([
+      THREE.UniformsLib.lights,
+      {
+        uMap: { value: null },
+        uSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
+        uSunColor: { value: new THREE.Color("#fff3e2") },
+        uSkyColor: { value: new THREE.Color("#d6e2ec") },
+        uBounceColor: { value: new THREE.Color("#e2cba9") },
+        uNight: { value: 0 },
+        uWet: { value: 0 },
+      },
+    ]),
     vertexShader: `
       #include <common>
       #include <shadowmap_pars_vertex>
@@ -317,7 +329,7 @@ export function createDiorama(canvas) {
     `,
     fragmentShader: `
       #include <common>
-      uniform bool receiveShadow;
+      #include <lights_pars_begin>
       #include <shadowmap_pars_fragment>
       #include <shadowmask_pars_fragment>
       varying vec2 vUv;
@@ -326,10 +338,12 @@ export function createDiorama(canvas) {
       ${PAPER_LIGHT}
       void main() {
         vec3 albedo = texture2D(uMap, vUv).rgb;
-        albedo *= 1.0 - uWet * 0.22;
-        vec3 col = paperLight(paperGrain(albedo, vUv * 60.0), normalize(vNormalW), 0.96, mix(0.55, 1.0, getShadowMask()));
-        col = mix(col, albedo * vec3(0.42, 0.50, 0.62) + col * 0.55, uNight * 0.55);
-        gl_FragColor = vec4(finish(col), 1.0);
+        albedo *= 1.0 - uWet * 0.12;
+        float shadow = mix(0.78, 1.0, getShadowMask());
+        vec3 col = albedo * shadow;
+        col = mix(col, albedo * vec3(0.46, 0.54, 0.66), uNight * 0.62);
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -413,7 +427,7 @@ export function createDiorama(canvas) {
       void main() {
         vec3 n = normalize(vNormalW);
         vec3 albedo = vColor;
-        float ao = mix(0.58, 1.0, smoothstep(0.0, 0.7, vHeight));
+        float ao = mix(0.52, 1.0, smoothstep(0.0, 0.85, vHeight));
         float floorH = ${ (5 * V).toFixed(4) };
         float bay = ${ (5.2 * U).toFixed(4) };
         float floorCoord = vHeight / floorH;
@@ -424,8 +438,8 @@ export function createDiorama(canvas) {
           float u = fract(bayCoord);
           float lineW = max(fwidth(ft), 0.012);
           float floorLine = 1.0 - smoothstep(0.0, lineW * 1.4, abs(ft - 0.885) - 0.04);
-          albedo = mix(albedo, albedo * 1.18 + 0.035, floorLine * detail);
-          if (ft < 0.16) ao *= mix(1.0, 0.68, detail);
+          albedo = mix(albedo, albedo * 1.28 + 0.05, floorLine * detail);
+          if (ft < 0.18) ao *= mix(1.0, 0.58, detail);
           float wu = max(fwidth(u), 0.01);
           float wf = max(fwidth(ft), 0.01);
           float win = smoothstep(0.27 - wu, 0.27 + wu, u) * (1.0 - smoothstep(0.73 - wu, 0.73 + wu, u));
@@ -441,7 +455,7 @@ export function createDiorama(canvas) {
           albedo *= 1.0 - uWet * 0.3;
         }
         float rim = smoothstep(0.02, 0.18, abs(n.y)) * (1.0 - smoothstep(0.55, 0.92, abs(n.y)));
-        albedo += vec3(0.06, 0.05, 0.035) * rim * step(0.5, vKind);
+        albedo += vec3(0.08, 0.07, 0.05) * rim * step(0.5, vKind);
         albedo = paperGrain(albedo, vec2(vAlong, vHeight) * 0.35);
         vec3 col = paperLight(albedo, n, ao, 1.0);
         if (vKind < 0.5) {
@@ -454,6 +468,7 @@ export function createDiorama(canvas) {
         }
         col = mix(col, col * 1.35 + albedo * 0.22, uNight);
         gl_FragColor = vec4(finish(col), 1.0);
+        #include <colorspace_fragment>
       }
     `,
     vertexColors: true,
@@ -498,8 +513,9 @@ export function createDiorama(canvas) {
       varying vec3 vColor;
       ${PAPER_LIGHT}
       void main() {
-        vec3 col = paperLight(paperGrain(vColor, vNormalW.xy * 8.0), normalize(vNormalW), 0.9, getShadowMask());
+        vec3 col = paperLight(paperGrain(vColor, vNormalW.xy * 8.0), normalize(vNormalW), 0.96, 1.0);
         gl_FragColor = vec4(finish(col), 1.0);
+        #include <colorspace_fragment>
       }
     `,
     vertexColors: true,
@@ -549,7 +565,7 @@ export function createDiorama(canvas) {
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
       for (const item of items || []) {
-        ctx.lineWidth = Math.max(1.5, (item.width / TILE_METERS) * size);
+        ctx.lineWidth = Math.max(3.2, (item.width / TILE_METERS) * size * 1.35);
         ctx.beginPath();
         item.line.forEach((pt, i) => {
           const p = boardToCanvas(pt, size);
@@ -560,7 +576,8 @@ export function createDiorama(canvas) {
       }
     };
     stroke(model.waterways, look.waterDeep);
-    stroke(model.roads, look.road);
+    stroke((model.roads || []).filter((road) => road.width < 9), look.road);
+    stroke((model.roads || []).filter((road) => road.width >= 9), look.roadArterial || look.road);
     ctx.restore();
     if (groundTexture) groundTexture.dispose();
     groundTexture = new THREE.CanvasTexture(cnv);
@@ -789,13 +806,21 @@ export function createDiorama(canvas) {
 
   function makeTreeGeometry() {
     const parts = [];
-    const trunk = new THREE.CylinderGeometry(0.035, 0.045, 0.16, 5);
-    trunk.translate(0, 0.08, 0);
-    parts.push(paintGeo(trunk, "#6b4a32"));
-    for (let i = 0; i < 5; i++) {
-      const disc = new THREE.CylinderGeometry(0.22 - i * 0.03, 0.24 - i * 0.03, 0.045, 7);
-      disc.translate(0, 0.18 + i * 0.05, 0);
-      parts.push(paintGeo(disc, i > 2 ? "#9db162" : "#55784a"));
+    const trunk = new THREE.CylinderGeometry(0.045, 0.06, 0.28, 6);
+    trunk.translate(0, 0.14, 0);
+    parts.push(paintGeo(trunk, "#8a6240"));
+    const canopy = [
+      [0.42, 0.34, 0.2, "#6c9150"],
+      [0.34, 0.26, 0.18, "#88aa5e"],
+      [0.24, 0.16, 0.16, "#6c9150"],
+      [0.14, 0.04, 0.14, "#88aa5e"],
+    ];
+    let y = 0.28;
+    for (const [rb, rt, h, hex] of canopy) {
+      const cone = new THREE.CylinderGeometry(rt, rb, h, 8);
+      cone.translate(0, y + h * 0.5, 0);
+      parts.push(paintGeo(cone, hex));
+      y += h * 0.72;
     }
     return mergeGeometries(parts, false);
   }
@@ -828,7 +853,7 @@ export function createDiorama(canvas) {
 
   function placeTrees(model) {
     const trees = [];
-    const step = mobile ? 90 : 62;
+    const step = mobile ? 96 : 70;
     const halfM = TILE_METERS / 2 - 40;
     for (let x = -halfM; x <= halfM; x += step) {
       for (let y = -halfM; y <= halfM; y += step) {
@@ -838,16 +863,17 @@ export function createDiorama(canvas) {
         const park = (model.parks || []).some((ring) => pointInRing(jx, jy, ring));
         const water = (model.water || []).some((ring) => pointInRing(jx, jy, ring));
         if (water) continue;
-        const p = woods ? 0.75 : park ? 0.3 : 0.05;
+        const p = woods ? 0.55 : park ? 0.22 : 0.04;
         if (hash2(jx, jy, 3) > p) continue;
         const blocked = model.buildings.some((b) => pointInRing(jx, jy, b.rings[0]));
         if (blocked) continue;
-        trees.push({ x: jx, y: jy, s: (0.17 + hash2(jx, jy, 4) * 0.13) * 8.4, yaw: hash2(jx, jy, 5) * Math.PI * 2 });
+        trees.push({ x: jx, y: jy, s: (0.38 + hash2(jx, jy, 4) * 0.16) * 8.4, yaw: hash2(jx, jy, 5) * Math.PI * 2 });
       }
     }
     if (!trees.length) return;
     const mesh = new THREE.InstancedMesh(makeTreeGeometry(), treeMat, trees.length);
-    mesh.castShadow = true;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
     const dummy = new THREE.Object3D();
     trees.forEach((t, i) => {
       dummy.position.set(t.x * U, GROUND_Y, -t.y * U);
@@ -940,7 +966,10 @@ export function createDiorama(canvas) {
     sun.shadow.camera.updateProjectionMatrix();
     renderer.setClearColor(page, 1);
     sun.color.set(look.sun);
-    sun.intensity = sunI;
+    sun.intensity = sunI * 0.72;
+    hemi.intensity = state.time === "night" ? 0.55 : 1.2;
+    hemi.color.set(state.time === "night" ? "#9aafd8" : "#f5f0e6");
+    hemi.groundColor.set(state.time === "night" ? "#2a3858" : "#d8ccb8");
     const sunColor = new THREE.Color(look.sun).multiplyScalar(sunI);
     const skyColor = new THREE.Color(look.sky).multiplyScalar(look.skyI);
     const bounce = new THREE.Color(look.bounce).multiplyScalar(look.bounceI);

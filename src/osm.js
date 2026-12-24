@@ -9,7 +9,7 @@ const CLIP_HALF_SCALE = 0.996;
 const MIN_AREA_M2 = 14;
 const MIN_WIDTH_M = 2.5;
 const SIMPLIFY_M = 0.5;
-const CACHE_PREFIX = "rent-osm-v6:";
+const CACHE_PREFIX = "rent-osm-v8:";
 
 export const ICONIC = {
   tokyo: { lat: 35.6895, lon: 139.6917 },
@@ -215,7 +215,7 @@ export function ringExtents(ring) {
 export function isCardboardSliver(ring) {
   const { min, max } = ringExtents(ring);
   if (min < MIN_WIDTH_M) return true;
-  return min < 5.2 && max / Math.max(min, 1e-6) > 8;
+  return min < 3.2 && max / Math.max(min, 1e-6) > 8;
 }
 
 function simplifyRing(ring, tolerance) {
@@ -482,8 +482,8 @@ function estimateHeights(buildings, half) {
     }
   }
   for (const b of buildings) {
-    if (b.area < 45) {
-      b.height = 3.4;
+    if (b.area < 28) {
+      b.height = 4.2;
       continue;
     }
     if (b.rawHeight > 0 && b.rawHeight !== 5) {
