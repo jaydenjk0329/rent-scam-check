@@ -6,11 +6,14 @@ export const BOARD_HALF = TILE_METERS / 2;
 const FETCH_METERS = 2400;
 const PLINTH_LIMIT = 0.992;
 const CLIP_HALF_SCALE = 0.996;
-const MIN_AREA_M2 = 14;
+const MIN_AREA_M2 = 22;
 const MIN_WIDTH_M = 2.5;
 const SIMPLIFY_M = 0.5;
-const CACHE_PREFIX = "rent-osm-v10:";
+const CACHE_PREFIX = "rent-osm-v11:";
 const BUILDING_BUDGET = 1600;
+const UNTAGGED_HEIGHT_M = 5;
+const MIN_REAL_HEIGHT_M = 3;
+const SKIP_BUILDING = new Set(["roof", "shed", "garage", "garages", "carport", "hut", "kiosk", "greenhouse", "ruins", "service", "cabin"]);
 
 export const ICONIC = {
   tokyo: { lat: 35.6895, lon: 139.6917 },
@@ -230,6 +233,30 @@ export function ringExtents(ring) {
   return { min: minW, max: maxW };
 }
 
+export function isUntaggedHeight(height) {
+  return !(Number(height) > UNTAGGED_HEIGHT_M);
+}
+
+export function isSkippedBuilding(properties = {}, area = Infinity) {
+  const klass = String(properties.class || properties.type || properties.building || "").toLowerCase();
+  if (SKIP_BUILDING.has(klass)) return true;
+  const height = Number(properties.render_height);
+  if (Number.isFinite(height) && height > 0 && height < MIN_REAL_HEIGHT_M) return true;
+  if (isUntaggedHeight(height) && area < 36) return true;
+  return false;
+}
+
+export function estimateUntaggedHeight({ area = 80, cx = 0, cy = 0, urban = true, neighborhood = 0 } = {}) {
+  const lo = urban ? 14 : 10;
+  const hi = urban ? 28 : 18;
+  const floor = urban ? 12 : 9;
+  const jitter = hash01(cx, cy);
+  let guess = lo + jitter * (hi - lo);
+  if (neighborhood > 0) guess = 0.42 * guess + 0.58 * clamp(neighborhood, lo, hi + 4);
+  guess += clamp(Math.sqrt(Math.max(area, 1)) * 0.07, 0, 3.5);
+  return clamp(guess, floor, urban ? 32 : 20);
+}
+
 export function isCardboardSliver(ring) {
   const { min, max } = ringExtents(ring);
   if (min < MIN_WIDTH_M) return true;
@@ -395,6 +422,7 @@ function collectFromTile(tile, spec, originLat, originLon, half, bag) {
       const extent = feature.extent || 4096;
       const rawHeight = Number(feature.properties.render_height);
       const minHeight = Number(feature.properties.render_min_height) || 0;
+      if (isSkippedBuilding(feature.properties)) continue;
       for (const polygon of classifyRings(geom)) {
         if (!polygon.length) continue;
         const rawCentroid = centroid(polygon[0]);
@@ -403,7 +431,7 @@ function collectFromTile(tile, spec, originLat, originLon, half, bag) {
         if (!rings.length) continue;
         if (!ringHitsBoard(rings[0], half + 40)) continue;
         const area = ringArea(rings[0]);
-        if (area < MIN_AREA_M2 || isCardboardSliver(rings[0])) continue;
+        if (area < MIN_AREA_M2 || isCardboardSliver(rings[0]) || isSkippedBuilding(feature.properties, area)) continue;
         const c = centroid(rings[0]);
         bag.buildings.push({
           rings,
@@ -510,24 +538,25 @@ function collectFromTile(tile, spec, originLat, originLon, half, bag) {
 function estimateHeights(buildings, half) {
   const cells = Array.from({ length: 12 }, () => Array.from({ length: 12 }, () => []));
   const cellIndex = (v) => clamp(Math.floor(((v / half) + 1) * 6), 0, 11);
+  const tagged = [];
   for (const b of buildings) {
-    if (b.rawHeight > 0 && b.rawHeight !== 5 && b.rawHeight < 45 && (b.minHeight || 0) === 0 && b.area > 60) {
+    if (!isUntaggedHeight(b.rawHeight) && b.rawHeight < 45 && (b.minHeight || 0) === 0 && b.area > 60) {
       cells[cellIndex(b.cx)][cellIndex(b.cy)].push(b.rawHeight);
+      tagged.push(b.rawHeight);
     }
   }
+  const tallShare = tagged.length ? tagged.filter((h) => h >= 18).length / tagged.length : 0;
+  const urban = tagged.length >= 40 && (tallShare >= 0.22 || tagged.filter((h) => h >= 28).length >= 12);
+  const floor = urban ? 12 : 9;
   for (const b of buildings) {
-    if (b.area < 28) {
-      b.height = 4.2;
+    if ((b.minHeight || 0) >= (b.rawHeight || 0) && (b.minHeight || 0) > 0) b.minHeight = 0;
+    if (!isUntaggedHeight(b.rawHeight)) {
+      b.height = Math.max(b.rawHeight, floor);
       continue;
     }
-    if (b.rawHeight > 0 && b.rawHeight !== 5) {
-      b.height = b.rawHeight;
-      continue;
-    }
-    const own = clamp(4.5 + Math.sqrt(b.area) * 0.2, 5, 15);
     const measured = cells[cellIndex(b.cx)][cellIndex(b.cy)];
-    const guess = measured.length > 6 ? 0.35 * own + 0.65 * (measured.reduce((s, n) => s + n, 0) / measured.length) : own;
-    b.height = guess * (0.78 + 0.44 * hash01(b.cx, b.cy));
+    const neighborhood = measured.length > 4 ? measured.reduce((s, n) => s + n, 0) / measured.length : 0;
+    b.height = estimateUntaggedHeight({ area: b.area, cx: b.cx, cy: b.cy, urban, neighborhood });
   }
 }
 

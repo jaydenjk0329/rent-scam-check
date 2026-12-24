@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { lonLatToTile, tileToLonLat, projectLocal, TILE_METERS, isCardboardSliver, ringExtents } from "../src/osm.js";
+import { lonLatToTile, tileToLonLat, projectLocal, TILE_METERS, isCardboardSliver, ringExtents, isSkippedBuilding, isUntaggedHeight, estimateUntaggedHeight } from "../src/osm.js";
 import { classifyRings } from "@mapbox/vector-tile";
 
 test("tile math round-trips West Village", () => {
@@ -71,4 +71,24 @@ test("splits multipolygon building rings into separate footprints", () => {
   assert.equal(polygons.length, 2);
   assert.equal(polygons[0][0], a);
   assert.equal(polygons[1][0], b);
+});
+
+test("treats OpenMapTiles default heights as untagged and skips pancake slabs", () => {
+  assert.equal(isUntaggedHeight(0), true);
+  assert.equal(isUntaggedHeight(4), true);
+  assert.equal(isUntaggedHeight(5), true);
+  assert.equal(isUntaggedHeight(12), false);
+  assert.equal(isSkippedBuilding({ class: "shed", render_height: 3 }), true);
+  assert.equal(isSkippedBuilding({ class: "garage", render_height: 4 }), true);
+  assert.equal(isSkippedBuilding({ render_height: 2 }), true);
+  assert.equal(isSkippedBuilding({ render_height: 5 }, 20), true);
+  assert.equal(isSkippedBuilding({ render_height: 18 }, 80), false);
+});
+
+test("raises untagged urban footprints to readable 3D story heights", () => {
+  const urban = estimateUntaggedHeight({ area: 120, cx: 12, cy: -8, urban: true });
+  const suburb = estimateUntaggedHeight({ area: 90, cx: 4, cy: 6, urban: false });
+  assert.ok(urban >= 12 && urban <= 32);
+  assert.ok(suburb >= 9 && suburb <= 20);
+  assert.ok(urban > suburb - 2);
 });

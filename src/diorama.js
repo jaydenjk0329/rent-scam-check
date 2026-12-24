@@ -19,8 +19,8 @@ const LOOKS = {
     waterDeep: "#2f7d8c",
     walls: ["#ecdcc4", "#d9b596", "#bf7a5d", "#a85f49", "#f2e8d8", "#c9b7a2", "#8f9c9a"],
     towers: ["#dccbb4", "#b9c3c4", "#8ea2a8", "#c69a7c", "#efe4d2", "#6f858c"],
-    roofs: ["#e9ddca", "#cdbda8", "#a99c8d", "#8e8a82"],
-    tile: ["#8a7668", "#9c6a55", "#6e6c69"],
+    roofs: ["#6a5f54", "#574e46", "#7a6a5c", "#4c463f"],
+    tile: ["#7a4336", "#64382e", "#5a4a42"],
     pitch: 0.5,
   },
   desert: {
@@ -33,8 +33,8 @@ const LOOKS = {
     waterDeep: "#2f7d8c",
     walls: ["#f2e0bd", "#e6cb9f", "#d9b485", "#f7ecd6", "#cfa377"],
     towers: ["#f0e6d3", "#a9bfc6", "#d9c6a5", "#7f9ea9"],
-    roofs: ["#f0e0c0", "#dcc29a", "#cbb089"],
-    tile: ["#cbb089", "#d9b485", "#a88462"],
+    roofs: ["#c4a57a", "#b08962", "#9a7554"],
+    tile: ["#a67a52", "#8f6846", "#7a5a3e"],
     pitch: 0.28,
   },
   france: {
@@ -47,8 +47,8 @@ const LOOKS = {
     waterDeep: "#2f7d8c",
     walls: ["#f3e7d0", "#ecdcc0", "#e6d2b2", "#f7eedd", "#dfc9a8"],
     towers: ["#f3e7d0", "#ecdcc0", "#e6d2b2", "#dccbb4"],
-    roofs: ["#8b98a3", "#7d8b97", "#99a4ac"],
-    tile: ["#8b98a3", "#7d8b97", "#99a4ac"],
+    roofs: ["#5f6e7a", "#51606c", "#6d7c88"],
+    tile: ["#5f6e7a", "#51606c", "#6d7c88"],
     pitch: 1,
   },
   east: {
@@ -61,8 +61,8 @@ const LOOKS = {
     waterDeep: "#2f7d8c",
     walls: ["#eee5d6", "#d8d2c6", "#c9b9a6", "#e3cfb6", "#b8bdb8", "#cf9d80"],
     towers: ["#eee5d6", "#d8d2c6", "#c9b9a6", "#b8bdb8"],
-    roofs: ["#d6cfc2", "#a8aaa5", "#8f9694", "#bfae98"],
-    tile: ["#8f9694", "#a8aaa5", "#bfae98"],
+    roofs: ["#8d8680", "#6f7574", "#5f6768", "#7a6e64"],
+    tile: ["#5f6768", "#6f7574", "#7a6e64"],
     pitch: 0.35,
   },
 };
@@ -707,6 +707,20 @@ export function createDiorama(canvas) {
     }
   }
 
+  function footprintSpan(pts) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const p of pts) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.z < minZ) minZ = p.z;
+      if (p.z > maxZ) maxZ = p.z;
+    }
+    return Math.max(0.04, Math.min(maxX - minX, maxZ - minZ));
+  }
+
   function insetRing(pts, amount) {
     const out = [];
     for (let i = 0; i < pts.length; i++) {
@@ -720,6 +734,9 @@ export function createDiorama(canvas) {
       const n = n1.add(n2).normalize();
       out.push({ x: cur.x - n.x * amount, z: cur.z - n.y * amount });
     }
+    const before = Math.abs(ringArea([...pts, pts[0]]));
+    const after = Math.abs(ringArea([...out, out[0]]));
+    if (!(after > before * 0.18) || after >= before) return null;
     return out;
   }
 
@@ -744,14 +761,15 @@ export function createDiorama(canvas) {
     const pts = orient(building.rings[0]);
     if (pts.length < 3) return;
     const area = Math.abs(ringArea([...pts, pts[0]])) / (U * U);
-    const hM = Math.max(3, building.height || 8);
+    const hM = Math.max(9, building.height || 14);
+    const yBase = GROUND_Y + Math.max(0, building.minHeight || 0) * V;
     const tall = hM > 42;
     const wallHex = (tall ? look.towers : look.walls)[Math.floor(hash2(pts[0].x, pts[0].z, 2) * (tall ? look.towers.length : look.walls.length))];
     const wall = new THREE.Color(wallHex).multiplyScalar(0.94 + hash2(pts[0].x, pts[0].z, 4) * 0.12);
     const roofHex = look.roofs[Math.floor(hash2(pts[0].x, pts[0].z, 5) * look.roofs.length)];
     const roof = new THREE.Color(roofHex).multiplyScalar(1.08);
-    const y0 = GROUND_Y;
-    const y1 = y0 + hM * V;
+    const y0 = yBase;
+    const y1 = Math.max(y0 + 9 * V, GROUND_Y + hM * V);
     const holes = building.rings.length > 1;
     const setback = !holes && hM > 68 && area > 380;
     const shaftY = setback ? y0 + (y1 - y0) * 0.7 : y1;
@@ -764,28 +782,35 @@ export function createDiorama(canvas) {
     let roofY = y1;
     if (setback) {
       addRoofPlate(buf, pts, shaftY, 0.06, roof.clone().multiplyScalar(0.92));
-      roofPts = insetRing(pts, Math.min(0.42, 0.12 + Math.sqrt(area) * U * 0.8));
-      addWalls(buf, roofPts, shaftY, y1, wall.clone().multiplyScalar(1.04));
+      const inset = insetRing(pts, Math.min(footprintSpan(pts) * 0.12, 0.18));
+      if (inset) {
+        roofPts = inset;
+        addWalls(buf, roofPts, shaftY, y1, wall.clone().multiplyScalar(1.04));
+      }
     }
     const small = area < 420 && hM < 16;
     const mid = area < 1500 && hM < 30;
     const r = hash2(pts[0].x, pts[0].z, 8);
     const pitched = look.pitch > 0 && (small ? r < 0.35 + look.pitch * 0.62 : mid && r < look.pitch - 0.25);
     if (pitched) {
-      const rise = Math.min(7, 2 + Math.sqrt(area) * 0.13) * V * 1.15;
+      const span = footprintSpan(roofPts || pts);
+      const rise = Math.min(span * 0.38, 2.8 * V * 3.2);
       const tile = new THREE.Color(look.tile[Math.floor(r * look.tile.length)]);
+      addRoofPlate(buf, roofPts, roofY, 0.04, tile.clone().multiplyScalar(0.92));
       let ring = roofPts;
       for (let s = 0; s < 4; s++) {
         const t = (s + 1) / 4;
-        ring = insetRing(ring, 0.18 + t * 0.22);
-        addRoofPlate(buf, ring, roofY + rise * t * 0.72, 0.05, tile);
+        const next = insetRing(ring, span * 0.07);
+        if (!next) break;
+        ring = next;
+        addRoofPlate(buf, ring, roofY + rise * t, 0.035, tile);
       }
     } else {
       const slab = Math.max(0.07, Math.min(5 * V * 0.38, hM * V * 0.28));
       addRoofPlate(buf, roofPts, roofY, slab, roof);
       if (area > 180) {
-        const inset = insetRing(roofPts, Math.min(0.22, 0.1 * Math.sqrt(area) * U * 8));
-        addCap(buf, inset, roofY + slab + 0.012, roof.clone().multiplyScalar(0.9), 1);
+        const inset = insetRing(roofPts, Math.min(0.05, footprintSpan(roofPts) * 0.1));
+        if (inset) addCap(buf, inset, roofY + slab + 0.012, roof.clone().multiplyScalar(0.9), 1);
       }
       if (hM > 36 && area > 220) {
         const boxes = 1 + Math.floor(hash2(pts[0].x, pts[0].z, 11) * 2.4);
