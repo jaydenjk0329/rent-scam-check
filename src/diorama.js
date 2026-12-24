@@ -173,24 +173,32 @@ export function createDiorama(canvas) {
 
   const tileSize = 26;
   const metersToScene = tileSize / TILE_METERS;
-  const squareSlab = new THREE.Mesh(
-    new THREE.BoxGeometry(tileSize + 1.4, 1.15, tileSize + 1.4),
-    new THREE.MeshStandardMaterial({ color: "#1c2838", roughness: 0.7, metalness: 0.12 }),
+  const plinthBase = new THREE.Mesh(
+    new THREE.BoxGeometry(tileSize + 2.3, 0.55, tileSize + 2.3),
+    new THREE.MeshStandardMaterial({ color: "#121a28", roughness: 0.78, metalness: 0.1 }),
   );
-  squareSlab.position.y = -0.42;
+  plinthBase.position.y = -0.92;
+  plinthBase.receiveShadow = true;
+  plinthBase.castShadow = true;
+  plinthBase.visible = false;
+  scene.add(plinthBase);
+  const squareSlab = new THREE.Mesh(
+    new THREE.BoxGeometry(tileSize + 1.15, 1.35, tileSize + 1.15),
+    new THREE.MeshStandardMaterial({ color: "#1c2838", roughness: 0.62, metalness: 0.16 }),
+  );
+  squareSlab.position.y = -0.48;
   squareSlab.receiveShadow = true;
   squareSlab.castShadow = true;
   squareSlab.visible = false;
   scene.add(squareSlab);
-  const squareGround = new THREE.Mesh(
-    new THREE.PlaneGeometry(tileSize, tileSize),
-    new THREE.MeshStandardMaterial({ color: "#243140", roughness: 0.9, metalness: 0.04 }),
-  );
+  const groundMat = new THREE.MeshStandardMaterial({ color: "#243140", roughness: 0.9, metalness: 0.04 });
+  const squareGround = new THREE.Mesh(new THREE.PlaneGeometry(tileSize, tileSize), groundMat);
   squareGround.rotation.x = -Math.PI / 2;
-  squareGround.position.y = 0.16;
+  squareGround.position.y = 0.2;
   squareGround.receiveShadow = true;
   squareGround.visible = false;
   scene.add(squareGround);
+  let groundTexture = null;
 
   const rain = makeRain();
   const snow = makeSnow();
@@ -457,6 +465,7 @@ export function createDiorama(canvas) {
   function showProceduralBase() {
     slab.visible = true;
     ground.visible = true;
+    plinthBase.visible = false;
     squareSlab.visible = false;
     squareGround.visible = false;
     city.visible = true;
@@ -467,11 +476,26 @@ export function createDiorama(canvas) {
   function showOsmBase() {
     slab.visible = false;
     ground.visible = false;
+    plinthBase.visible = true;
     squareSlab.visible = true;
     squareGround.visible = true;
     city.visible = false;
     osmRoot.visible = true;
     state.source = "osm";
+  }
+
+  function countOverflow() {
+    if (state.source !== "osm") return 0;
+    let overflow = 0;
+    const limit = tileSize / 2 + 0.05;
+    osmRoot.traverse((obj) => {
+      if (!obj.isMesh || !obj.geometry?.attributes?.position) return;
+      const pos = obj.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        if (Math.abs(pos.getX(i)) > limit || Math.abs(pos.getZ(i)) > limit) overflow++;
+      }
+    });
+    return overflow;
   }
 
   function clearOsm() {
@@ -539,7 +563,7 @@ export function createDiorama(canvas) {
     const shape = shapeFromRings(building.rings);
     if (!shape) return null;
     const heightM = Math.max(3, building.height - (building.minHeight || 0));
-    const depth = Math.min(12, Math.max(0.42, heightM * metersToScene * 3.15));
+    const depth = Math.min(14, Math.max(0.38, heightM * metersToScene * 8.2));
     let geo;
     try {
       geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, steps: 1 });
@@ -547,7 +571,7 @@ export function createDiorama(canvas) {
       return null;
     }
     geo.rotateX(-Math.PI / 2);
-    geo.translate(0, 0.18 + (building.minHeight || 0) * metersToScene * 3.15, 0);
+    geo.translate(0, 0.22 + (building.minHeight || 0) * metersToScene * 8.2, 0);
     geo.computeVertexNormals();
     return paintGeometry(geo, wall);
   }
@@ -600,8 +624,76 @@ export function createDiorama(canvas) {
     return roadGeometry(waterways.map((w) => ({ line: w.line, width: w.width })));
   }
 
+  function boardToCanvas(pt, size) {
+    const half = TILE_METERS / 2;
+    return {
+      x: ((pt.x / half) * 0.5 + 0.5) * size,
+      y: (0.5 - (pt.y / half) * 0.5) * size,
+    };
+  }
+
+  function paintGround(model) {
+    const size = 1024;
+    const canvas2d = document.createElement("canvas");
+    canvas2d.width = size;
+    canvas2d.height = size;
+    const ctx = canvas2d.getContext("2d");
+    ctx.fillStyle = "#243140";
+    ctx.fillRect(0, 0, size, size);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, size, size);
+    ctx.clip();
+
+    const fillRings = (rings, color) => {
+      ctx.fillStyle = color;
+      for (const ring of rings) {
+        if (!ring.length) continue;
+        ctx.beginPath();
+        const start = boardToCanvas(ring[0], size);
+        ctx.moveTo(start.x, start.y);
+        for (let i = 1; i < ring.length; i++) {
+          const p = boardToCanvas(ring[i], size);
+          ctx.lineTo(p.x, p.y);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+    };
+    fillRings(model.parks, "#2f7a4a");
+    fillRings(model.water, "#1a4f78");
+
+    const strokeLines = (items, color) => {
+      ctx.strokeStyle = color;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      for (const item of items) {
+        ctx.lineWidth = Math.max(1.4, (item.width / TILE_METERS) * size);
+        ctx.beginPath();
+        item.line.forEach((pt, i) => {
+          const p = boardToCanvas(pt, size);
+          if (i === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        });
+        ctx.stroke();
+      }
+    };
+    strokeLines(model.waterways, "#1a4f78");
+    strokeLines(model.roads, "#6a7382");
+    ctx.restore();
+
+    if (groundTexture) groundTexture.dispose();
+    groundTexture = new THREE.CanvasTexture(canvas2d);
+    groundTexture.colorSpace = THREE.SRGBColorSpace;
+    groundTexture.anisotropy = 4;
+    groundMat.map = groundTexture;
+    groundMat.color.set("#ffffff");
+    groundMat.needsUpdate = true;
+  }
+
   function mountOsm(model, style) {
     clearOsm();
+    paintGround(model);
     const wallColors = style.wall;
     const buildingGeos = [];
     model.buildings.forEach((building, i) => {
@@ -635,40 +727,6 @@ export function createDiorama(canvas) {
           osmRoot.add(buildings);
         });
       }
-    }
-
-    const parkGeos = model.parks.map((ring) => flatShape(ring, 0.175)).filter(Boolean);
-    if (parkGeos.length) {
-      const merged = parkGeos.length === 1 ? parkGeos[0] : mergeGeometries(parkGeos, false);
-      if (merged) {
-        const parks = new THREE.Mesh(merged, parkMat);
-        parks.receiveShadow = true;
-        osmRoot.add(parks);
-        if (merged !== parkGeos[0]) parkGeos.forEach((g) => g.dispose());
-      }
-    }
-
-    const waterGeos = model.water.map((ring) => flatShape(ring, 0.178)).filter(Boolean);
-    if (waterGeos.length) {
-      const merged = waterGeos.length === 1 ? waterGeos[0] : mergeGeometries(waterGeos, false);
-      if (merged) {
-        const waterMesh = new THREE.Mesh(merged, osmWaterMat);
-        waterMesh.receiveShadow = true;
-        osmRoot.add(waterMesh);
-        if (merged !== waterGeos[0]) waterGeos.forEach((g) => g.dispose());
-      }
-    }
-
-    const roads = roadGeometry(model.roads);
-    if (roads) {
-      const roadMesh = new THREE.Mesh(roads, roadMat);
-      roadMesh.receiveShadow = true;
-      osmRoot.add(roadMesh);
-    }
-    const ways = waterwayGeometry(model.waterways);
-    if (ways) {
-      const wayMesh = new THREE.Mesh(ways, osmWaterMat);
-      osmRoot.add(wayMesh);
     }
 
     osmBuildingMat.uniforms.uWarm.value.set(style.windowWarm);
@@ -770,7 +828,7 @@ export function createDiorama(canvas) {
     const h = canvas.clientHeight || window.innerHeight;
     renderer.setSize(w, h, false);
     const aspect = w / Math.max(1, h);
-    const frustum = w < 720 ? 15.5 : 13.2;
+    const frustum = w < 720 ? 20.8 : 19.4;
     camera.left = -frustum * aspect;
     camera.right = frustum * aspect;
     camera.top = frustum;
@@ -877,6 +935,7 @@ export function createDiorama(canvas) {
         water: state.osm.water,
         parks: state.osm.parks,
         roads: state.osm.roads,
+        overflow: countOverflow(),
         webgl: Boolean(renderer.getContext()),
       };
     },

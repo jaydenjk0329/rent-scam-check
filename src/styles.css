@@ -229,7 +229,7 @@ footer { margin-top: 22px; color: #8d867c; font-size: 11px; line-height: 1.45; m
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding: 10px 12px 16px;
+    padding: calc(env(safe-area-inset-top, 0px) + 18px) 12px calc(env(safe-area-inset-bottom, 0px) + 84px);
   }
   .topbar, .tabs, .hud, .dock, .watermark, .hint {
     position: static;
@@ -299,10 +299,9 @@ footer { margin-top: 22px; color: #8d867c; font-size: 11px; line-height: 1.45; m
   .verdict {
     font-size: 15px;
     margin: 6px 0 0;
-    display: -webkit-box;
-    -webkit-line-clamp: 1;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+    display: block;
+    overflow: visible;
+    white-space: normal;
   }
   .actions { margin-top: 10px; }
   .dock {

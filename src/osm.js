@@ -1,19 +1,42 @@
 import { VectorTile } from "@mapbox/vector-tile";
 import { PbfReader } from "pbf";
 
-export const TILE_METERS = 700;
-const FETCH_METERS = 1600;
-const MIN_BUILDINGS = 18;
+export const TILE_METERS = 2400;
+export const BOARD_HALF = TILE_METERS / 2;
+const FETCH_METERS = 2400;
+const MIN_SKYLINE_BUILDINGS = 60;
+const PLINTH_LIMIT = 0.985;
+const MIN_AREA_M2 = 14;
+const SIMPLIFY_M = 0.5;
+
 export const ICONIC = {
-  tokyo: { lat: 35.658, lon: 139.7016 },
+  tokyo: { lat: 35.6895, lon: 139.6917 },
   austin: { lat: 30.2672, lon: -97.7431 },
-  paris: { lat: 48.8566, lon: 2.3522 },
+  paris: { lat: 48.8606, lon: 2.3376 },
+};
+
+const CITY_CENTERS = {
+  "las vegas|nv": { lat: 36.1147, lon: -115.1728 },
+  "new york|ny": { lat: 40.758, lon: -73.9855 },
+  "san francisco|ca": { lat: 37.7946, lon: -122.3999 },
+  "los angeles|ca": { lat: 34.0522, lon: -118.2437 },
+  chicago: { lat: 41.8781, lon: -87.6298 },
+  "chicago|il": { lat: 41.8781, lon: -87.6298 },
+  miami: { lat: 25.7617, lon: -80.1918 },
+  "miami|fl": { lat: 25.7617, lon: -80.1918 },
+  seattle: { lat: 47.6062, lon: -122.3321 },
+  "seattle|wa": { lat: 47.6062, lon: -122.3321 },
+  boston: { lat: 42.3503, lon: -71.081 },
+  "boston|ma": { lat: 42.3503, lon: -71.081 },
+  austin: { lat: 30.2672, lon: -97.7431 },
+  "austin|tx": { lat: 30.2672, lon: -97.7431 },
 };
 
 const TILEJSON_URL = "https://tiles.openfreemap.org/planet";
-const CACHE_PREFIX = "rent-osm-v2:";
+const CACHE_PREFIX = "rent-osm-v3:";
 const memory = new Map();
 const inflight = new Map();
+const photonCache = new Map();
 let tileTemplate = null;
 let tileTemplatePromise = null;
 
@@ -149,8 +172,47 @@ function samePoint(a, b) {
   return a && b && a.x === b.x && a.y === b.y;
 }
 
-function insideSquare(pt, half) {
-  return Math.abs(pt.x) <= half && Math.abs(pt.y) <= half;
+function ringArea(ring) {
+  let area = 0;
+  const n = ring.length - (samePoint(ring[0], ring[ring.length - 1]) ? 1 : 0);
+  for (let i = 0; i < n; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % n];
+    area += a.x * b.y - b.x * a.y;
+  }
+  return Math.abs(area) / 2;
+}
+
+function simplifyRing(ring, tolerance) {
+  if (ring.length < 4) return ring;
+  const closed = samePoint(ring[0], ring[ring.length - 1]);
+  const pts = closed ? ring.slice(0, -1) : ring.slice();
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const prev = pts[(i - 1 + pts.length) % pts.length];
+    const cur = pts[i];
+    const next = pts[(i + 1) % pts.length];
+    const dx = next.x - prev.x;
+    const dy = next.y - prev.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const dist = Math.abs((cur.x - prev.x) * dy - (cur.y - prev.y) * dx) / len;
+    if (dist >= tolerance || out.length === 0) out.push(cur);
+  }
+  if (out.length < 3) return ring;
+  out.push({ ...out[0] });
+  return out;
+}
+
+function toBoard(pt, half) {
+  return { x: pt.x / half, y: pt.y / half };
+}
+
+function vertexOutsidePlinth(ring, half) {
+  for (const pt of ring) {
+    const n = toBoard(pt, half);
+    if (Math.abs(n.x) > PLINTH_LIMIT || Math.abs(n.y) > PLINTH_LIMIT) return true;
+  }
+  return false;
 }
 
 function clipRingToSquare(ring, half) {
@@ -245,22 +307,23 @@ function restoreRing(ring) {
 }
 
 const ROAD_WIDTH = {
-  motorway: 14,
-  trunk: 12,
-  primary: 10,
-  secondary: 8.5,
-  tertiary: 7,
-  minor: 5.5,
-  street: 5.5,
-  residential: 5.5,
-  service: 3.6,
+  motorway: 16,
+  trunk: 13,
+  primary: 11,
+  secondary: 9,
+  tertiary: 7.5,
+  minor: 6,
+  street: 6,
+  residential: 6,
+  service: 4,
 };
 
 const PARK_LANDUSE = new Set(["park", "grass", "wood", "forest", "garden", "recreation_ground", "village_green", "cemetery", "pitch"]);
 const PARK_COVER = new Set(["grass", "wood", "forest", "scrub"]);
 
-function shiftRing(ring, dx, dy) {
-  return ring.map((p) => ({ x: p.x - dx, y: p.y - dy }));
+function hash01(x, y) {
+  const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return n - Math.floor(n);
 }
 
 function collectFromTile(tile, spec, originLat, originLon, half, bag) {
@@ -272,15 +335,24 @@ function collectFromTile(tile, spec, originLat, originLon, half, bag) {
       if (feature.properties.hide_3d) continue;
       const geom = feature.loadGeometry();
       if (!geom.length) continue;
-      const rings = geom.map((ring) => ringToLocal(ring, z, x, y, feature.extent, originLat, originLon));
+      const extent = feature.extent || 4096;
+      const rawCentroid = centroid(geom[0]);
+      if (rawCentroid.x < 0 || rawCentroid.x > extent || rawCentroid.y < 0 || rawCentroid.y > extent) continue;
+      const rings = geom
+        .map((ring) => simplifyRing(ringToLocal(ring, z, x, y, extent, originLat, originLon), SIMPLIFY_M))
+        .filter((ring, idx) => idx === 0 || !vertexOutsidePlinth(ring, half));
+      if (!rings.length || vertexOutsidePlinth(rings[0], half)) continue;
+      const area = ringArea(rings[0]);
+      if (area < MIN_AREA_M2) continue;
       const c = centroid(rings[0]);
-      if (!insideSquare(c, half + 40)) continue;
-      const height = Number(feature.properties.render_height) || 10;
+      const rawHeight = Number(feature.properties.render_height);
       const minHeight = Number(feature.properties.render_min_height) || 0;
       bag.buildings.push({
         rings,
-        height: Math.max(4, height),
+        rawHeight: Number.isFinite(rawHeight) ? rawHeight : 0,
+        height: Number.isFinite(rawHeight) ? rawHeight : 0,
         minHeight: Math.max(0, minHeight),
+        area,
         cx: c.x,
         cy: c.y,
       });
@@ -308,7 +380,7 @@ function collectFromTile(tile, spec, originLat, originLon, half, bag) {
       for (const line of geom) {
         bag.waterways.push({
           line: ringToLocal(line, z, x, y, feature.extent, originLat, originLon),
-          width: feature.properties.class === "river" ? 18 : 8,
+          width: feature.properties.class === "river" ? 22 : 10,
         });
       }
     }
@@ -360,12 +432,41 @@ function collectFromTile(tile, spec, originLat, originLon, half, bag) {
   }
 }
 
+function estimateHeights(buildings, half) {
+  const cells = Array.from({ length: 12 }, () => Array.from({ length: 12 }, () => []));
+  const cellIndex = (v) => clamp(Math.floor(((v / half) + 1) * 6), 0, 11);
+  for (const b of buildings) {
+    if (b.rawHeight > 0 && b.rawHeight !== 5) {
+      cells[cellIndex(b.cx)][cellIndex(b.cy)].push(b.rawHeight);
+    }
+  }
+  for (const b of buildings) {
+    if (b.rawHeight > 0 && b.rawHeight !== 5) {
+      b.height = b.rawHeight;
+      continue;
+    }
+    const areaH = clamp(4.5 + Math.sqrt(b.area) * 0.2, 5, 15);
+    const gx = cellIndex(b.cx);
+    const gy = cellIndex(b.cy);
+    const neighbors = [];
+    for (let ix = Math.max(0, gx - 1); ix <= Math.min(11, gx + 1); ix++) {
+      for (let iy = Math.max(0, gy - 1); iy <= Math.min(11, gy + 1); iy++) {
+        neighbors.push(...cells[ix][iy]);
+      }
+    }
+    const neighborMean = neighbors.length ? neighbors.reduce((s, n) => s + n, 0) / neighbors.length : areaH;
+    const jitter = 0.8 + hash01(b.cx, b.cy) * 0.4;
+    b.height = (0.35 * areaH + 0.65 * neighborMean) * jitter;
+  }
+}
+
 function cropBag(bag, half) {
   const buildings = [];
   for (const b of bag.buildings) {
-    if (!insideSquare({ x: b.cx, y: b.cy }, half + 8)) continue;
+    if (vertexOutsidePlinth(b.rings[0], half)) continue;
+    const kept = b.rings.filter((ring, idx) => idx === 0 || !vertexOutsidePlinth(ring, half));
     buildings.push({
-      rings: b.rings.map(roundRing),
+      rings: kept.map(roundRing),
       height: b.height,
       minHeight: b.minHeight,
     });
@@ -381,36 +482,6 @@ function cropBag(bag, half) {
     .filter((r) => r.line.length >= 2)
     .map((r) => ({ line: roundRing(r.line), width: r.width }));
   return { buildings, water, parks, waterways, roads };
-}
-
-function recenterIfSparse(bag, half) {
-  const inTile = bag.buildings.filter((b) => insideSquare({ x: b.cx, y: b.cy }, half));
-  if (inTile.length >= MIN_BUILDINGS || bag.buildings.length < 8) return bag;
-  let best = bag.buildings[0];
-  let bestCount = -1;
-  for (const candidate of bag.buildings) {
-    let count = 0;
-    for (const other of bag.buildings) {
-      if (Math.abs(other.cx - candidate.cx) <= half && Math.abs(other.cy - candidate.cy) <= half) count++;
-    }
-    if (count > bestCount) {
-      bestCount = count;
-      best = candidate;
-    }
-  }
-  const dx = best.cx;
-  const dy = best.cy;
-  bag.buildings = bag.buildings.map((b) => ({
-    ...b,
-    rings: b.rings.map((ring) => shiftRing(ring, dx, dy)),
-    cx: b.cx - dx,
-    cy: b.cy - dy,
-  }));
-  bag.water = bag.water.map((ring) => shiftRing(ring, dx, dy));
-  bag.parks = bag.parks.map((ring) => shiftRing(ring, dx, dy));
-  bag.waterways = bag.waterways.map((w) => ({ ...w, line: shiftRing(w.line, dx, dy) }));
-  bag.roads = bag.roads.map((r) => ({ ...r, line: shiftRing(r.line, dx, dy) }));
-  return bag;
 }
 
 function serializeBag(model) {
@@ -445,7 +516,7 @@ function hydrate(model) {
   };
 }
 
-export async function loadNeighborhood(lat, lon, { signal, half = TILE_METERS / 2 } = {}) {
+export async function loadNeighborhood(lat, lon, { signal, half = BOARD_HALF } = {}) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
     return { lat, lon, half, buildings: [], water: [], waterways: [], parks: [], roads: [], sparse: true };
   }
@@ -460,8 +531,8 @@ export async function loadNeighborhood(lat, lon, { signal, half = TILE_METERS / 
   const tiles = coveringTiles(lat, lon, FETCH_METERS / 2, 14);
   const raw = { lat, lon, half, buildings: [], water: [], waterways: [], parks: [], roads: [] };
   const loaded = await Promise.all(tiles.map((spec) => fetchTile(spec.z, spec.x, spec.y, signal)));
-  loaded.forEach((tile, i) => collectFromTile(tile, tiles[i], lat, lon, FETCH_METERS / 2, raw));
-  recenterIfSparse(raw, half);
+  loaded.forEach((tile, i) => collectFromTile(tile, tiles[i], lat, lon, half, raw));
+  estimateHeights(raw.buildings, half);
   const cropped = cropBag(raw, half);
   const bag = serializeBag({
     lat,
@@ -473,6 +544,57 @@ export async function loadNeighborhood(lat, lon, { signal, half = TILE_METERS / 
   memory.set(key, bag);
   writeLocal(key, bag);
   return hydrate(bag);
+}
+
+function cityKey(record) {
+  const city = String(record?.city || "").trim().toLowerCase();
+  const state = String(record?.state || "").trim().toLowerCase();
+  return { city, state, full: state ? `${city}|${state}` : city };
+}
+
+async function photonCityCenter(record) {
+  const { city, state } = cityKey(record);
+  if (!city) return null;
+  const q = state ? `${record.city}, ${record.state}` : record.city;
+  if (photonCache.has(q)) return photonCache.get(q);
+  try {
+    const url = `https://photon.komoot.io/api/?limit=1&layer=city&q=${encodeURIComponent(q)}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`photon ${res.status}`);
+    const json = await res.json();
+    const coords = json?.features?.[0]?.geometry?.coordinates;
+    const center = coords ? { lat: coords[1], lon: coords[0] } : null;
+    photonCache.set(q, center);
+    return center;
+  } catch {
+    photonCache.set(q, null);
+    return null;
+  }
+}
+
+export async function citySkylineCoords(record) {
+  const { city, full } = cityKey(record);
+  if (CITY_CENTERS[full]) return CITY_CENTERS[full];
+  if (CITY_CENTERS[city]) return CITY_CENTERS[city];
+  return photonCityCenter(record);
+}
+
+export async function loadDioramaModel(tab, record, { signal } = {}) {
+  if (tab === "tokyo" || tab === "austin" || tab === "paris") {
+    const iconic = ICONIC[tab];
+    return loadNeighborhood(iconic.lat, iconic.lon, { signal });
+  }
+  if (!record || !Number.isFinite(record.lat) || !Number.isFinite(record.lon)) {
+    return { lat: 0, lon: 0, half: BOARD_HALF, buildings: [], water: [], waterways: [], parks: [], roads: [], sparse: true };
+  }
+  const local = await loadNeighborhood(record.lat, record.lon, { signal });
+  if (local.buildings.length >= MIN_SKYLINE_BUILDINGS) return local;
+  const skyline = await citySkylineCoords(record);
+  if (skyline && (Math.abs(skyline.lat - record.lat) > 0.002 || Math.abs(skyline.lon - record.lon) > 0.002)) {
+    const cityModel = await loadNeighborhood(skyline.lat, skyline.lon, { signal });
+    if (cityModel.buildings.length >= 10) return cityModel;
+  }
+  return local;
 }
 
 export function coordsForTab(tab, record) {

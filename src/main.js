@@ -9,7 +9,7 @@ import { bedroomIndex, bedroomLabel, lookupZip, medianFor } from "./lookup.js";
 import { formatAnnual, formatDelta, scamScore, verdictFor } from "./score.js";
 import { cityOffers, purchasingPower } from "./compare.js";
 import { downloadPng, renderShareCard, shareUrl, tweetUrl } from "./share.js";
-import { coordsForTab, loadNeighborhood } from "./osm.js";
+import { loadDioramaModel, loadNeighborhood } from "./osm.js";
 
 const DEFAULTS = { zip: "10014", rent: 4200, br: 1 };
 
@@ -86,7 +86,6 @@ async function applyDiorama() {
   const token = ++state.cityToken;
   diorama.setWeather(state.weather);
   diorama.setTime(state.time);
-  const coords = coordsForTab(state.tab, state.record);
   await diorama.setCity({
     tab: state.tab,
     zip: state.record?.zip,
@@ -94,9 +93,9 @@ async function applyDiorama() {
     power: currentPower(),
     model: null,
   });
-  if (!coords) return diorama.getStatus();
+  if (state.tab === "reality" && !state.record) return diorama.getStatus();
   try {
-    const model = await loadNeighborhood(coords.lat, coords.lon);
+    const model = await loadDioramaModel(state.tab, state.record);
     if (token !== state.cityToken) return diorama.getStatus();
     await diorama.setCity({
       tab: state.tab,

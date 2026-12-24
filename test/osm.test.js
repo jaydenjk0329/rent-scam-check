@@ -12,5 +12,5 @@ test("tile math round-trips West Village", () => {
   const local = projectLocal(lat, lon, lat, lon);
   assert.equal(local.x, 0);
   assert.equal(local.y, 0);
-  assert.equal(TILE_METERS, 700);
+  assert.equal(TILE_METERS, 2400);
 });
