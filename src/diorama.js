@@ -1072,13 +1072,13 @@ export function createDiorama(canvas) {
     document.documentElement.style.setProperty("--page", `#${page.getHexString()}`);
   }
 
-  function fitCamera() {
+  function fitCamera(aspectOverride, keepPose = false) {
     const w = canvas.clientWidth || window.innerWidth;
     const h = canvas.clientHeight || window.innerHeight;
-    const aspect = w / Math.max(1, h);
+    const aspect = aspectOverride || w / Math.max(1, h);
     camera.aspect = aspect;
     const portrait = aspect < 1;
-    cam.targetEl = portrait ? 0.88 : 0.56;
+    if (!keepPose) cam.targetEl = portrait ? 0.88 : 0.56;
     const az = cam.az;
     const el = cam.el;
     const wide = HALF * Math.abs(Math.cos(az)) + HALF * Math.abs(Math.sin(az));
@@ -1317,9 +1317,37 @@ export function createDiorama(canvas) {
     },
     resetZoom,
     setZoom,
-    snapshot() {
+    snapshot(opts = {}) {
+      const w = canvas.clientWidth || window.innerWidth;
+      const h = canvas.clientHeight || window.innerHeight;
+      const frame = opts.frame;
+      if (frame) {
+        const fw = frame.width || 1488;
+        const fh = frame.height || 640;
+        renderer.setPixelRatio(frame.scale || 2);
+        renderer.setSize(fw, fh, false);
+        fitCamera(fw / fh, true);
+        cam.dist = cam.homeDist * cam.zoom * (frame.fill || 0.78);
+        camera.near = Math.max(0.18, cam.dist * 0.012);
+        camera.far = cam.dist + 260;
+        camera.updateProjectionMatrix();
+        placeCamera();
+      } else if (opts.hiRes) {
+        const target = Number(opts.hiRes) || 2400;
+        const ratio = Math.min(3, Math.max(2, target / Math.max(w, 1)));
+        renderer.setPixelRatio(ratio);
+        renderer.setSize(w, h, false);
+        fitCamera();
+      }
       renderer.render(scene, camera);
-      return canvas.toDataURL("image/png");
+      const url = canvas.toDataURL("image/png");
+      if (frame || opts.hiRes) {
+        resize();
+        fitCamera();
+        placeCamera();
+        renderer.render(scene, camera);
+      }
+      return url;
     },
     resize,
     dispose() {

@@ -1,5 +1,7 @@
 import "@fontsource/fraunces/500.css";
 import "@fontsource/fraunces/600.css";
+import "@fontsource/instrument-serif/400.css";
+import "@fontsource/instrument-serif/400-italic.css";
 import "@fontsource/outfit/400.css";
 import "@fontsource/outfit/500.css";
 import "@fontsource/outfit/600.css";
@@ -262,13 +264,20 @@ function bind() {
   document.getElementById("download").addEventListener("click", async () => {
     if (!state.result || !state.record) return;
     const png = await renderShareCard({
-      snapshot: diorama.snapshot(),
+      snapshot: diorama.snapshot({ frame: { width: 1488, height: 640, scale: 2 } }),
       score: state.result.score,
       tier: state.result.tier.label,
-      delta: els.delta.textContent,
+      tierId: state.result.tier.id,
+      result: state.result,
       verdict: state.verdict,
       offers: state.offers,
-      place: `${state.record.city}, ${state.record.state} · ${bedroomLabel(state.br)} · $${state.rent.toLocaleString("en-US")}/mo`,
+      city: state.record.city,
+      state: state.record.state,
+      zip: state.record.zip,
+      brLabel: bedroomLabel(state.br),
+      rent: state.rent,
+      median: state.result.median,
+      time: state.time,
     });
     downloadPng(png, `rent-scam-${state.zip}.png`);
     window.__lastSharePng = png;
