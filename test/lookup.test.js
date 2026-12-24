@@ -24,6 +24,10 @@ test("NYC 10014, SF 94123, and Austin 78704 resolve", () => {
   assert.equal(austin.city, "Austin");
   assert.equal(austin.state, "TX");
   assert.ok(medianFor(nyc, 1) > medianFor(austin, 1));
+  assert.ok(Math.abs(nyc.lat - 40.7339) < 0.02);
+  assert.ok(Math.abs(nyc.lon + 74.0054) < 0.02);
+  assert.ok(Math.abs(sf.lat - 37.8) < 0.05);
+  assert.ok(Number.isFinite(lookupZip(data, "48104").lat));
 });
 
 test("rural or non-SAFMR ZIP falls back to a real county FMR", () => {

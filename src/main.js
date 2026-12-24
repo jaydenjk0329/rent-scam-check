@@ -9,6 +9,7 @@ import { bedroomIndex, bedroomLabel, lookupZip, medianFor } from "./lookup.js";
 import { formatAnnual, formatDelta, scamScore, verdictFor } from "./score.js";
 import { cityOffers, purchasingPower } from "./compare.js";
 import { downloadPng, renderShareCard, shareUrl, tweetUrl } from "./share.js";
+import { coordsForTab, loadNeighborhood } from "./osm.js";
 
 const DEFAULTS = { zip: "10014", rent: 4200, br: 1 };
 
@@ -34,16 +35,18 @@ const state = {
   rent: DEFAULTS.rent,
   br: DEFAULTS.br,
   tab: "reality",
+  userTab: "reality",
   weather: "rain",
   time: "night",
   record: null,
   result: null,
   offers: null,
   verdict: "",
+  cityToken: 0,
 };
 
 const diorama = createDiorama(els.canvas);
-window.__rentApp = { state, diorama, snapshotBoard };
+window.__rentApp = { state, diorama, snapshotBoard, loadNeighborhood };
 
 function readQuery() {
   const q = new URLSearchParams(location.search);
@@ -79,15 +82,33 @@ function currentPower() {
   return purchasingPower(state.rent, offer.usd);
 }
 
-function applyDiorama() {
+async function applyDiorama() {
+  const token = ++state.cityToken;
   diorama.setWeather(state.weather);
   diorama.setTime(state.time);
-  diorama.setCity({
+  const coords = coordsForTab(state.tab, state.record);
+  await diorama.setCity({
     tab: state.tab,
     zip: state.record?.zip,
     state: state.record?.state,
     power: currentPower(),
+    model: null,
   });
+  if (!coords) return diorama.getStatus();
+  try {
+    const model = await loadNeighborhood(coords.lat, coords.lon);
+    if (token !== state.cityToken) return diorama.getStatus();
+    await diorama.setCity({
+      tab: state.tab,
+      zip: state.record?.zip,
+      state: state.record?.state,
+      power: currentPower(),
+      model,
+    });
+  } catch (err) {
+    if (err?.name !== "AbortError") console.warn("OSM diorama fallback", err);
+  }
+  return diorama.getStatus();
 }
 
 function renderHud() {
@@ -155,23 +176,23 @@ function renderBoard() {
   snapshotBoard();
 }
 
-function snapshotBoard() {
+async function snapshotBoard() {
   if (!state.record) return;
-  const previous = state.tab;
+  const token = state.cityToken;
   for (const key of ["reality", "tokyo", "austin", "paris"]) {
     state.tab = key;
-    applyDiorama();
+    await applyDiorama();
     const img = els.grid.querySelector(`[data-card="${key}"] img`);
     if (img) img.src = diorama.snapshot();
   }
-  state.tab = previous;
-  applyDiorama();
+  state.tab = state.userTab;
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === state.tab));
+  if (token === state.cityToken || state.tab === state.userTab) await applyDiorama();
 }
 
-function recompute({ syncUrl = true } = {}) {
+async function recompute({ syncUrl = true } = {}) {
   state.record = lookupZip(state.data, state.zip);
   renderHud();
-  applyDiorama();
   renderBoard();
   if (syncUrl && state.record) writeQuery();
 }
@@ -180,6 +201,7 @@ function bind() {
   els.zip.addEventListener("input", () => {
     const raw = els.zip.value.replace(/\D/g, "").slice(0, 5);
     els.zip.value = raw;
+    if (!state.data) return;
     if (raw.length === 5) {
       state.zip = raw;
       recompute();
@@ -193,7 +215,7 @@ function bind() {
     const n = Number(String(els.rent.value).replace(/[^\d]/g, ""));
     if (n > 0) {
       state.rent = n;
-      recompute();
+      if (state.data) recompute();
     }
   });
   document.getElementById("beds").addEventListener("click", (e) => {
@@ -201,7 +223,7 @@ function bind() {
     if (!btn) return;
     state.br = Number(btn.dataset.br);
     syncInputs();
-    recompute();
+    if (state.data) recompute();
   });
   document.getElementById("chips").addEventListener("click", (e) => {
     const btn = e.target.closest("button");
@@ -210,7 +232,7 @@ function bind() {
     state.rent = Number(btn.dataset.rent);
     state.br = Number(btn.dataset.br);
     syncInputs();
-    recompute();
+    if (state.data) recompute();
   });
   document.getElementById("weather").addEventListener("click", (e) => {
     const btn = e.target.closest("button");
@@ -230,7 +252,9 @@ function bind() {
     const btn = e.target.closest("button");
     if (!btn) return;
     state.tab = btn.dataset.tab;
+    state.userTab = state.tab;
     document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b === btn));
+    if (!state.data) return;
     renderHud();
     applyDiorama();
   });
@@ -264,11 +288,11 @@ function bind() {
 async function boot() {
   readQuery();
   syncInputs();
+  bind();
   const res = await fetch("/data/rents.json");
   state.data = await res.json();
-  els.sources.textContent = state.data.meta.sources.join(" · ");
-  bind();
-  recompute();
+  els.sources.textContent = `${state.data.meta.sources.join(" · ")} · Map tiles © OpenFreeMap © OpenMapTiles © OpenStreetMap`;
+  await recompute();
 }
 
 boot().catch((err) => {

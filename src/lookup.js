@@ -28,6 +28,8 @@ export function lookupZip(data, zip) {
     state: row[1],
     medians: [row[2], row[3], row[4], row[5]],
     source: row[6],
+    lat: Number.isFinite(row[7]) ? row[7] : null,
+    lon: Number.isFinite(row[8]) ? row[8] : null,
   };
 }
 

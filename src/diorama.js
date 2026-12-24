@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { TILE_METERS } from "./osm.js";
 
 const STYLES = {
   nyc: {
@@ -97,7 +99,7 @@ export function createDiorama(canvas) {
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -162,10 +164,33 @@ export function createDiorama(canvas) {
 
   const city = new THREE.Group();
   scene.add(city);
+  const osmRoot = new THREE.Group();
+  scene.add(osmRoot);
   const reflection = new THREE.Group();
   reflection.scale.y = -1;
   reflection.position.y = -1.1;
   scene.add(reflection);
+
+  const tileSize = 26;
+  const metersToScene = tileSize / TILE_METERS;
+  const squareSlab = new THREE.Mesh(
+    new THREE.BoxGeometry(tileSize + 1.4, 1.15, tileSize + 1.4),
+    new THREE.MeshStandardMaterial({ color: "#1c2838", roughness: 0.7, metalness: 0.12 }),
+  );
+  squareSlab.position.y = -0.42;
+  squareSlab.receiveShadow = true;
+  squareSlab.castShadow = true;
+  squareSlab.visible = false;
+  scene.add(squareSlab);
+  const squareGround = new THREE.Mesh(
+    new THREE.PlaneGeometry(tileSize, tileSize),
+    new THREE.MeshStandardMaterial({ color: "#243140", roughness: 0.9, metalness: 0.04 }),
+  );
+  squareGround.rotation.x = -Math.PI / 2;
+  squareGround.position.y = 0.16;
+  squareGround.receiveShadow = true;
+  squareGround.visible = false;
+  scene.add(squareGround);
 
   const rain = makeRain();
   const snow = makeSnow();
@@ -186,6 +211,9 @@ export function createDiorama(canvas) {
     lastY: 0,
     idle: 0,
     flash: 0,
+    source: "procedural",
+    osm: { buildings: 0, water: 0, parks: 0, roads: 0 },
+    loadId: 0,
   };
 
   const buildingMat = new THREE.ShaderMaterial({
@@ -243,6 +271,65 @@ export function createDiorama(canvas) {
   let roofMesh = null;
   let treeMesh = null;
   let balconyMesh = null;
+
+  const osmBuildingMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uNight: { value: 1 },
+      uWarm: { value: new THREE.Color("#ffd7a1") },
+      uWet: { value: 0.35 },
+    },
+    vertexShader: `
+      varying vec3 vWorld;
+      varying vec3 vNormalW;
+      varying vec3 vColor;
+      void main() {
+        vColor = color;
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        vWorld = world.xyz;
+        vNormalW = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vWorld;
+      varying vec3 vNormalW;
+      varying vec3 vColor;
+      uniform float uNight;
+      uniform vec3 uWarm;
+      uniform float uWet;
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+      void main() {
+        vec3 n = normalize(vNormalW);
+        float facade = step(0.45, 1.0 - abs(n.y));
+        float along = abs(n.x) > abs(n.z) ? vWorld.z : vWorld.x;
+        vec2 grid = vec2(along * 2.6, vWorld.y * 2.15);
+        vec2 cell = floor(grid);
+        vec2 f = fract(grid);
+        float win = step(0.28, f.x) * step(f.x, 0.74) * step(0.32, f.y) * step(f.y, 0.70) * facade;
+        float lit = step(mix(0.78, 0.34, uNight), hash(cell + floor(vColor.rg * 20.0)));
+        float shade = 0.38 + 0.62 * max(dot(n, normalize(vec3(0.45, 0.85, 0.28))), 0.0);
+        vec3 wall = vColor * shade;
+        wall *= 1.0 - uWet * 0.16;
+        vec3 glow = uWarm * (0.55 + 1.55 * uNight);
+        vec3 col = mix(wall, glow, win * lit);
+        col = mix(col, wall * 0.55, win * (1.0 - lit));
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+    vertexColors: true,
+  });
+
+  const parkMat = new THREE.MeshStandardMaterial({ color: "#2f7a4a", roughness: 0.86, metalness: 0.02 });
+  const roadMat = new THREE.MeshStandardMaterial({ color: "#5b6574", roughness: 0.72, metalness: 0.08 });
+  const osmWaterMat = new THREE.MeshStandardMaterial({
+    color: "#1a4f78",
+    roughness: 0.08,
+    metalness: 0.86,
+    transparent: true,
+    opacity: 0.88,
+  });
 
   function rebuild(styleKey, power) {
     state.styleKey = styleKey;
@@ -361,13 +448,244 @@ export function createDiorama(canvas) {
     treeMesh.instanceMatrix.needsUpdate = true;
 
     city.add(mesh, roofMesh, balconyMesh, treeMesh);
-    addReflection();
     buildingMat.uniforms.uWarm.value.set(style.windowWarm);
+    osmBuildingMat.uniforms.uWarm.value.set(style.windowWarm);
+    showProceduralBase();
+    addReflection();
+  }
+
+  function showProceduralBase() {
+    slab.visible = true;
+    ground.visible = true;
+    squareSlab.visible = false;
+    squareGround.visible = false;
+    city.visible = true;
+    osmRoot.visible = false;
+    state.source = "procedural";
+  }
+
+  function showOsmBase() {
+    slab.visible = false;
+    ground.visible = false;
+    squareSlab.visible = true;
+    squareGround.visible = true;
+    city.visible = false;
+    osmRoot.visible = true;
+    state.source = "osm";
+  }
+
+  function clearOsm() {
+    while (osmRoot.children.length) {
+      const child = osmRoot.children[0];
+      osmRoot.remove(child);
+      child.traverse?.((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+      });
+      if (child.geometry) child.geometry.dispose();
+    }
+    state.osm = { buildings: 0, water: 0, parks: 0, roads: 0 };
+  }
+
+  function ringArea(ring) {
+    let area = 0;
+    for (let i = 0; i < ring.length - 1; i++) {
+      area += ring[i].x * ring[i + 1].y - ring[i + 1].x * ring[i].y;
+    }
+    return area / 2;
+  }
+
+  function orientRing(ring, clockwise) {
+    const pts = ring.map((p) => ({ x: p.x * metersToScene, y: -p.y * metersToScene }));
+    const area = ringArea(pts);
+    const isClockwise = area < 0;
+    if (isClockwise !== clockwise) pts.reverse();
+    return pts;
+  }
+
+  function shapeFromRings(rings) {
+    const outer = rings[0];
+    if (!outer || outer.length < 4) return null;
+    const oriented = orientRing(outer, false);
+    if (Math.abs(ringArea(oriented)) < 0.02) return null;
+    const shape = new THREE.Shape();
+    shape.moveTo(oriented[0].x, oriented[0].y);
+    for (let i = 1; i < oriented.length; i++) shape.lineTo(oriented[i].x, oriented[i].y);
+    for (let h = 1; h < rings.length; h++) {
+      const hole = rings[h];
+      if (!hole || hole.length < 4) continue;
+      const holePts = orientRing(hole, true);
+      const path = new THREE.Path();
+      path.moveTo(holePts[0].x, holePts[0].y);
+      for (let i = 1; i < holePts.length; i++) path.lineTo(holePts[i].x, holePts[i].y);
+      shape.holes.push(path);
+    }
+    return shape;
+  }
+
+  function paintGeometry(geo, hex) {
+    const color = new THREE.Color(hex);
+    const count = geo.attributes.position.count;
+    const colors = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      colors[i * 3] = color.r;
+      colors[i * 3 + 1] = color.g;
+      colors[i * 3 + 2] = color.b;
+    }
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    return geo;
+  }
+
+  function extrudeBuilding(building, wall) {
+    const shape = shapeFromRings(building.rings);
+    if (!shape) return null;
+    const heightM = Math.max(3, building.height - (building.minHeight || 0));
+    const depth = Math.min(12, Math.max(0.42, heightM * metersToScene * 3.15));
+    let geo;
+    try {
+      geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, steps: 1 });
+    } catch {
+      return null;
+    }
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(0, 0.18 + (building.minHeight || 0) * metersToScene * 3.15, 0);
+    geo.computeVertexNormals();
+    return paintGeometry(geo, wall);
+  }
+
+  function flatShape(ring, y) {
+    const shape = shapeFromRings([ring]);
+    if (!shape) return null;
+    const geo = new THREE.ShapeGeometry(shape);
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(0, y, 0);
+    return geo;
+  }
+
+  function roadGeometry(roads) {
+    const positions = [];
+    const normals = [];
+    const indices = [];
+    let v = 0;
+    for (const road of roads) {
+      const half = (road.width * metersToScene) / 2;
+      const line = road.line;
+      for (let i = 0; i < line.length - 1; i++) {
+        const a = line[i];
+        const b = line[i + 1];
+        const dx = (b.x - a.x) * metersToScene;
+        const dz = -(b.y - a.y) * metersToScene;
+        const len = Math.hypot(dx, dz) || 1;
+        const px = (-dz / len) * half;
+        const pz = (dx / len) * half;
+        const ax = a.x * metersToScene;
+        const az = -a.y * metersToScene;
+        const bx = b.x * metersToScene;
+        const bz = -b.y * metersToScene;
+        const y = 0.205;
+        positions.push(ax + px, y, az + pz, ax - px, y, az - pz, bx + px, y, bz + pz, bx - px, y, bz - pz);
+        for (let k = 0; k < 4; k++) normals.push(0, 1, 0);
+        indices.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+        v += 4;
+      }
+    }
+    if (!positions.length) return null;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+    geo.setIndex(indices);
+    return geo;
+  }
+
+  function waterwayGeometry(waterways) {
+    return roadGeometry(waterways.map((w) => ({ line: w.line, width: w.width })));
+  }
+
+  function mountOsm(model, style) {
+    clearOsm();
+    const wallColors = style.wall;
+    const buildingGeos = [];
+    model.buildings.forEach((building, i) => {
+      const wall = wallColors[i % wallColors.length];
+      const geo = extrudeBuilding(building, wall);
+      if (geo) {
+        const color = new THREE.Color(wall);
+        color.offsetHSL(0, 0.04, 0.12);
+        const count = geo.attributes.position.count;
+        const colors = geo.attributes.color.array;
+        for (let v = 0; v < count; v++) {
+          colors[v * 3] = color.r;
+          colors[v * 3 + 1] = color.g;
+          colors[v * 3 + 2] = color.b;
+        }
+      }
+      if (geo) buildingGeos.push(geo);
+    });
+    if (buildingGeos.length) {
+      const merged = buildingGeos.length === 1 ? buildingGeos[0] : mergeGeometries(buildingGeos, false);
+      if (merged) {
+        const buildings = new THREE.Mesh(merged, osmBuildingMat);
+        buildings.castShadow = true;
+        buildings.receiveShadow = true;
+        osmRoot.add(buildings);
+        if (merged !== buildingGeos[0]) buildingGeos.forEach((g) => g.dispose());
+      } else {
+        buildingGeos.forEach((geo) => {
+          const buildings = new THREE.Mesh(geo, osmBuildingMat);
+          buildings.castShadow = true;
+          osmRoot.add(buildings);
+        });
+      }
+    }
+
+    const parkGeos = model.parks.map((ring) => flatShape(ring, 0.175)).filter(Boolean);
+    if (parkGeos.length) {
+      const merged = parkGeos.length === 1 ? parkGeos[0] : mergeGeometries(parkGeos, false);
+      if (merged) {
+        const parks = new THREE.Mesh(merged, parkMat);
+        parks.receiveShadow = true;
+        osmRoot.add(parks);
+        if (merged !== parkGeos[0]) parkGeos.forEach((g) => g.dispose());
+      }
+    }
+
+    const waterGeos = model.water.map((ring) => flatShape(ring, 0.178)).filter(Boolean);
+    if (waterGeos.length) {
+      const merged = waterGeos.length === 1 ? waterGeos[0] : mergeGeometries(waterGeos, false);
+      if (merged) {
+        const waterMesh = new THREE.Mesh(merged, osmWaterMat);
+        waterMesh.receiveShadow = true;
+        osmRoot.add(waterMesh);
+        if (merged !== waterGeos[0]) waterGeos.forEach((g) => g.dispose());
+      }
+    }
+
+    const roads = roadGeometry(model.roads);
+    if (roads) {
+      const roadMesh = new THREE.Mesh(roads, roadMat);
+      roadMesh.receiveShadow = true;
+      osmRoot.add(roadMesh);
+    }
+    const ways = waterwayGeometry(model.waterways);
+    if (ways) {
+      const wayMesh = new THREE.Mesh(ways, osmWaterMat);
+      osmRoot.add(wayMesh);
+    }
+
+    osmBuildingMat.uniforms.uWarm.value.set(style.windowWarm);
+    state.osm = {
+      buildings: model.buildings.length,
+      water: model.water.length + model.waterways.length,
+      parks: model.parks.length,
+      roads: model.roads.length,
+    };
+    showOsmBase();
+    addReflection();
   }
 
   function addReflection() {
     reflection.clear();
-    const clone = city.clone(true);
+    const sourceGroup = state.source === "osm" ? osmRoot : city;
+    const clone = sourceGroup.clone(true);
     clone.traverse((obj) => {
       if (obj.isMesh || obj.isInstancedMesh) {
         obj.castShadow = false;
@@ -390,6 +708,8 @@ export function createDiorama(canvas) {
     const snowOn = state.weather === "snow";
     buildingMat.uniforms.uNight.value = night ? 1 : golden ? 0.55 : 0.12;
     buildingMat.uniforms.uWet.value = rainOn ? 0.7 : snowOn ? 0.25 : 0.05;
+    osmBuildingMat.uniforms.uNight.value = buildingMat.uniforms.uNight.value;
+    osmBuildingMat.uniforms.uWet.value = buildingMat.uniforms.uWet.value;
 
     if (night) {
       scene.background.set("#070b16");
@@ -404,6 +724,8 @@ export function createDiorama(canvas) {
       water.material.color.set(rainOn ? "#0d2c4c" : "#14385c");
       water.material.roughness = rainOn ? 0.06 : 0.14;
       water.material.opacity = 0.62;
+      osmWaterMat.color.set(rainOn ? "#0d2c4c" : "#1a4f78");
+      osmWaterMat.roughness = rainOn ? 0.05 : 0.1;
       renderer.toneMappingExposure = 1.12;
     } else if (golden) {
       scene.background.set("#c9845a");
@@ -418,6 +740,8 @@ export function createDiorama(canvas) {
       water.material.color.set("#6a5348");
       water.material.roughness = rainOn ? 0.08 : 0.18;
       water.material.opacity = 0.64;
+      osmWaterMat.color.set("#6a5348");
+      osmWaterMat.roughness = rainOn ? 0.07 : 0.16;
       renderer.toneMappingExposure = 1.05;
     } else {
       scene.background.set("#9ebfe0");
@@ -432,6 +756,8 @@ export function createDiorama(canvas) {
       water.material.color.set("#4d86ad");
       water.material.roughness = rainOn ? 0.1 : 0.24;
       water.material.opacity = 0.7;
+      osmWaterMat.color.set("#3d7ea3");
+      osmWaterMat.roughness = rainOn ? 0.08 : 0.18;
       renderer.toneMappingExposure = 1.0;
     }
     rain.lines.visible = rainOn;
@@ -524,14 +850,35 @@ export function createDiorama(canvas) {
       state.time = time;
       applyAtmosphere();
     },
-    setCity({ tab, zip, state: st, power }) {
+    async setCity({ tab, zip, state: st, power, model }) {
       let key = "generic";
       if (tab === "tokyo") key = "tokyo";
       else if (tab === "austin") key = "austin";
       else if (tab === "paris") key = "paris";
       else key = styleForReality(zip, st);
+      const loadId = ++state.loadId;
       rebuild(key, power || 1);
       applyAtmosphere();
+      if (!model || model.sparse || (model.buildings?.length || 0) < 10) {
+        clearOsm();
+        showProceduralBase();
+        addReflection();
+        return state.source;
+      }
+      if (loadId !== state.loadId) return state.source;
+      mountOsm(model, STYLES[key] || STYLES.generic);
+      applyAtmosphere();
+      return state.source;
+    },
+    getStatus() {
+      return {
+        source: state.source,
+        buildings: state.source === "osm" ? state.osm.buildings : state.buildings.length,
+        water: state.osm.water,
+        parks: state.osm.parks,
+        roads: state.osm.roads,
+        webgl: Boolean(renderer.getContext()),
+      };
     },
     snapshot() {
       renderer.render(scene, camera);

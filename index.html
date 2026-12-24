@@ -15,33 +15,37 @@
   </head>
   <body>
     <main id="hero">
-      <canvas id="stage" aria-label="Isometric rent diorama"></canvas>
-
       <header class="topbar">
-        <div>
+        <div class="brand">
           <p class="eyebrow">ZIP rent check</p>
           <h1>Are you getting scammed on rent?</h1>
         </div>
         <div class="pills" role="group" aria-label="Atmosphere">
           <div class="pillset" id="weather">
-            <button type="button" data-weather="clear">Clear</button>
-            <button type="button" data-weather="rain" class="on">Rainstorm</button>
-            <button type="button" data-weather="snow">Snow</button>
+            <button type="button" data-weather="clear" aria-label="Clear"><span class="ico" aria-hidden="true">☀</span><span class="lbl">Clear</span></button>
+            <button type="button" data-weather="rain" class="on" aria-label="Rainstorm"><span class="ico" aria-hidden="true">🌧</span><span class="lbl">Rain</span></button>
+            <button type="button" data-weather="snow" aria-label="Snow"><span class="ico" aria-hidden="true">❄</span><span class="lbl">Snow</span></button>
           </div>
           <div class="pillset" id="tod">
-            <button type="button" data-time="day">Day</button>
-            <button type="button" data-time="golden">Golden Hour</button>
-            <button type="button" data-time="night" class="on">Night</button>
+            <button type="button" data-time="day" aria-label="Day"><span class="ico" aria-hidden="true">🌤</span><span class="lbl">Day</span></button>
+            <button type="button" data-time="golden" aria-label="Golden Hour"><span class="ico" aria-hidden="true">🌇</span><span class="lbl">Golden</span></button>
+            <button type="button" data-time="night" class="on" aria-label="Night"><span class="ico" aria-hidden="true">☾</span><span class="lbl">Night</span></button>
           </div>
         </div>
       </header>
 
       <nav class="tabs" id="tabs" aria-label="City swap">
-        <button type="button" data-tab="reality" class="on">Your Reality</button>
+        <button type="button" data-tab="reality" class="on">Your City</button>
         <button type="button" data-tab="tokyo">Tokyo</button>
         <button type="button" data-tab="austin">Austin</button>
         <button type="button" data-tab="paris">Paris</button>
       </nav>
+
+      <div class="stage-wrap">
+        <canvas id="stage" aria-label="Isometric rent diorama"></canvas>
+        <p class="watermark">@hightechnormie</p>
+        <p class="hint">Drag to tilt · scroll for the four-city board</p>
+      </div>
 
       <aside class="hud" id="hud" aria-live="polite">
         <p class="hud-kicker" id="place">New York, NY · 10014</p>
@@ -83,9 +87,6 @@
           <button type="button" data-zip="48104" data-rent="2200" data-br="1">Ann Arbor $2.2k</button>
         </div>
       </form>
-
-      <p class="watermark">@hightechnormie</p>
-      <p class="hint">Drag to tilt · scroll for the four-city board</p>
     </main>
 
     <section id="board" class="board">

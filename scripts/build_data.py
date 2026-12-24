@@ -329,7 +329,13 @@ def main():
 
         if not city:
             city = area.split(",")[0] if area else "Unknown"
-        records[z] = [city, state, rents[0], rents[1], rents[2], rents[3], source]
+        lat = place.get("lat")
+        lon = place.get("lon")
+        if (lat is None or lon is None) and z in points:
+            lat, lon = points[z]
+        if lat is None or lon is None:
+            lat, lon = 39.8283, -98.5795
+        records[z] = [city, state, rents[0], rents[1], rents[2], rents[3], source, round(float(lat), 4), round(float(lon), 4)]
 
     # Austin core benchmark from the same calibrated ZIP records.
     austin_zips = ["78701", "78702", "78704", "78751"]
@@ -368,7 +374,8 @@ def main():
                 "HUD FY2027 Small Area Fair Market Rents (FY27_safmrs.xlsx)",
                 "HUD FY2027 Fair Market Rents, county/metro (FY27_FMRs.xlsx)",
                 "Zillow Observed Rent Index, ZIP, all homes, through " + zori_month,
-                "GeoNames US postal codes for city and state names",
+                "GeoNames US postal codes for city, state, latitude, and longitude",
+                "OpenFreeMap / OpenMapTiles / OpenStreetMap building footprints for the live 3D diorama",
                 "Census 2020 ZCTA-county relationship and 2024 ZCTA gazetteer for county fallback",
                 "Tokyo Kantei, November 2026, Tokyo 23 wards ¥5,264/m²",
                 "At Home, November 2026, Tokyo 23-ward condo asking rents by size",
