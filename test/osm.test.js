@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { lonLatToTile, tileToLonLat, projectLocal, TILE_METERS, isCardboardSliver, ringExtents, isSkippedBuilding, isUntaggedHeight, estimateUntaggedHeight } from "../src/osm.js";
+import { lonLatToTile, tileToLonLat, projectLocal, TILE_METERS, isCardboardSliver, ringExtents, isSkippedBuilding, isUntaggedHeight, estimateUntaggedHeight, isElevatedSpan } from "../src/osm.js";
 import { classifyRings } from "@mapbox/vector-tile";
 
 test("tile math round-trips West Village", () => {
@@ -91,4 +91,27 @@ test("raises untagged urban footprints to readable 3D story heights", () => {
   assert.ok(urban >= 12 && urban <= 32);
   assert.ok(suburb >= 9 && suburb <= 20);
   assert.ok(urban > suburb - 2);
+});
+
+test("skips floating skybridges and keeps grounded tower parts", () => {
+  const span = [
+    { x: 0, y: 0 },
+    { x: 32, y: 0 },
+    { x: 32, y: 5.4 },
+    { x: 0, y: 5.4 },
+    { x: 0, y: 0 },
+  ];
+  const tower = [
+    { x: 0, y: 0 },
+    { x: 22, y: 0 },
+    { x: 22, y: 16 },
+    { x: 0, y: 16 },
+    { x: 0, y: 0 },
+  ];
+  assert.equal(isElevatedSpan({ render_height: 15, render_min_height: 10 }, span, 170), true);
+  assert.equal(isElevatedSpan({ render_height: 5, render_min_height: 4 }, tower, 350), true);
+  assert.equal(isElevatedSpan({ bridge: "yes", render_height: 12 }, tower, 350), true);
+  assert.equal(isElevatedSpan({ layer: 1, render_height: 18 }, tower, 350), true);
+  assert.equal(isElevatedSpan({ render_height: 80, render_min_height: 20 }, tower, 350), false);
+  assert.equal(isSkippedBuilding({ brunnel: "bridge", render_height: 14 }, 200), true);
 });

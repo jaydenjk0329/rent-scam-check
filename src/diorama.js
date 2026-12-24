@@ -762,13 +762,12 @@ export function createDiorama(canvas) {
     if (pts.length < 3) return;
     const area = Math.abs(ringArea([...pts, pts[0]])) / (U * U);
     const hM = Math.max(9, building.height || 14);
-    const yBase = GROUND_Y + Math.max(0, building.minHeight || 0) * V;
     const tall = hM > 42;
     const wallHex = (tall ? look.towers : look.walls)[Math.floor(hash2(pts[0].x, pts[0].z, 2) * (tall ? look.towers.length : look.walls.length))];
     const wall = new THREE.Color(wallHex).multiplyScalar(0.94 + hash2(pts[0].x, pts[0].z, 4) * 0.12);
     const roofHex = look.roofs[Math.floor(hash2(pts[0].x, pts[0].z, 5) * look.roofs.length)];
     const roof = new THREE.Color(roofHex).multiplyScalar(1.08);
-    const y0 = yBase;
+    const y0 = GROUND_Y;
     const y1 = Math.max(y0 + 9 * V, GROUND_Y + hM * V);
     const holes = building.rings.length > 1;
     const setback = !holes && hM > 68 && area > 380;

@@ -9,11 +9,12 @@ const CLIP_HALF_SCALE = 0.996;
 const MIN_AREA_M2 = 22;
 const MIN_WIDTH_M = 2.5;
 const SIMPLIFY_M = 0.5;
-const CACHE_PREFIX = "rent-osm-v11:";
+const CACHE_PREFIX = "rent-osm-v12:";
 const BUILDING_BUDGET = 1600;
 const UNTAGGED_HEIGHT_M = 5;
 const MIN_REAL_HEIGHT_M = 3;
 const SKIP_BUILDING = new Set(["roof", "shed", "garage", "garages", "carport", "hut", "kiosk", "greenhouse", "ruins", "service", "cabin"]);
+const SKIP_BRIDGE = new Set(["yes", "true", "bridge", "viaduct", "boardwalk"]);
 
 export const ICONIC = {
   tokyo: { lat: 35.6895, lon: 139.6917 },
@@ -243,6 +244,27 @@ export function isSkippedBuilding(properties = {}, area = Infinity) {
   const height = Number(properties.render_height);
   if (Number.isFinite(height) && height > 0 && height < MIN_REAL_HEIGHT_M) return true;
   if (isUntaggedHeight(height) && area < 36) return true;
+  if (isElevatedSpan(properties, null, area)) return true;
+  return false;
+}
+
+export function isElevatedSpan(properties = {}, ring = null, area = Infinity) {
+  const bridge = String(properties.bridge || properties.brunnel || "").toLowerCase();
+  if (SKIP_BRIDGE.has(bridge)) return true;
+  const layer = Number(properties.layer);
+  if (Number.isFinite(layer) && layer > 0) return true;
+  const minH = Number(properties.render_min_height ?? properties.min_height) || 0;
+  if (!(minH > 0)) return false;
+  const height = Number(properties.render_height ?? properties.height) || 0;
+  if (height > 0 && height - minH < MIN_REAL_HEIGHT_M) return true;
+  if (ring?.length) {
+    const { min, max } = ringExtents(ring);
+    if (min < 8) return true;
+    if (min < 12 && max / Math.max(min, 1e-6) > 3.5) return true;
+    if (isCardboardSliver(ring)) return true;
+  } else if (area < 80) {
+    return true;
+  }
   return false;
 }
 
@@ -431,7 +453,7 @@ function collectFromTile(tile, spec, originLat, originLon, half, bag) {
         if (!rings.length) continue;
         if (!ringHitsBoard(rings[0], half + 40)) continue;
         const area = ringArea(rings[0]);
-        if (area < MIN_AREA_M2 || isCardboardSliver(rings[0]) || isSkippedBuilding(feature.properties, area)) continue;
+        if (area < MIN_AREA_M2 || isCardboardSliver(rings[0]) || isSkippedBuilding(feature.properties, area) || isElevatedSpan(feature.properties, rings[0], area)) continue;
         const c = centroid(rings[0]);
         bag.buildings.push({
           rings,
@@ -549,7 +571,7 @@ function estimateHeights(buildings, half) {
   const urban = tagged.length >= 40 && (tallShare >= 0.22 || tagged.filter((h) => h >= 28).length >= 12);
   const floor = urban ? 12 : 9;
   for (const b of buildings) {
-    if ((b.minHeight || 0) >= (b.rawHeight || 0) && (b.minHeight || 0) > 0) b.minHeight = 0;
+    b.minHeight = 0;
     if (!isUntaggedHeight(b.rawHeight)) {
       b.height = Math.max(b.rawHeight, floor);
       continue;
