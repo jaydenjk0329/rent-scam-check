@@ -36,8 +36,8 @@ const state = {
   br: DEFAULTS.br,
   tab: "reality",
   userTab: "reality",
-  weather: "rain",
-  time: "night",
+  weather: "clear",
+  time: "day",
   record: null,
   result: null,
   offers: null,
@@ -239,6 +239,7 @@ function bind() {
     state.weather = btn.dataset.weather;
     document.querySelectorAll("#weather button").forEach((b) => b.classList.toggle("on", b === btn));
     diorama.setWeather(state.weather);
+    document.body.dataset.weather = state.weather;
   });
   document.getElementById("tod").addEventListener("click", (e) => {
     const btn = e.target.closest("button");
@@ -246,6 +247,7 @@ function bind() {
     state.time = btn.dataset.time;
     document.querySelectorAll("#tod button").forEach((b) => b.classList.toggle("on", b === btn));
     diorama.setTime(state.time);
+    document.body.dataset.time = state.time;
   });
   document.getElementById("tabs").addEventListener("click", (e) => {
     const btn = e.target.closest("button");
@@ -287,6 +289,8 @@ function bind() {
 async function boot() {
   readQuery();
   syncInputs();
+  document.body.dataset.time = state.time;
+  document.body.dataset.weather = state.weather;
   bind();
   const res = await fetch("/data/rents.json");
   state.data = await res.json();

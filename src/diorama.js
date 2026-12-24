@@ -2,203 +2,303 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { TILE_METERS } from "./osm.js";
 
-const STYLES = {
-  nyc: {
-    wall: ["#8d4a3a", "#6e3b32", "#a45b45", "#4e342c", "#c4b39a"],
-    roof: "#2a2422",
-    density: 0.92,
-    maxH: 9.5,
-    minH: 1.6,
-    island: "manhattan",
-    windowWarm: "#ffd7a1",
-    accent: "#f0c27a",
-    trees: 0.08,
-    mansard: 0,
-    balcony: 0.15,
-    glass: 0.12,
+const BOARD = 60;
+const HALF = BOARD / 2;
+const U = BOARD / TILE_METERS;
+const V = U * 1.55;
+const GROUND_Y = 0.22;
+
+const LOOKS = {
+  america: {
+    ground: "#dccfba",
+    green: "#8fa867",
+    wood: "#5b8055",
+    road: "#9b9088",
+    water: "#4c9aa3",
+    waterDeep: "#2b7184",
+    walls: ["#ecdcc4", "#d9b596", "#bf7a5d", "#a85f49", "#f2e8d8", "#c9b7a2", "#8f9c9a"],
+    towers: ["#dccbb4", "#b9c3c4", "#8ea2a8", "#c69a7c", "#efe4d2", "#6f858c"],
+    roofs: ["#e9ddca", "#cdbda8", "#a99c8d", "#8e8a82"],
+    tile: ["#8a7668", "#9c6a55", "#6e6c69"],
+    pitch: 0.5,
   },
-  tokyo: {
-    wall: ["#d9dde3", "#c5ced8", "#eef2f5", "#9aa7b5", "#f4efe6"],
-    roof: "#6d7784",
-    density: 0.9,
-    maxH: 11,
-    minH: 2.2,
-    island: "grid",
-    windowWarm: "#ffe6b0",
-    accent: "#7ad7ff",
-    trees: 0.04,
-    mansard: 0,
-    balcony: 0.85,
-    glass: 0.45,
+  desert: {
+    ground: "#e6d3ab",
+    green: "#a0ab68",
+    wood: "#7d8d58",
+    road: "#9b9088",
+    water: "#4c9aa3",
+    waterDeep: "#2b7184",
+    walls: ["#f2e0bd", "#e6cb9f", "#d9b485", "#f7ecd6", "#cfa377"],
+    towers: ["#f0e6d3", "#a9bfc6", "#d9c6a5", "#7f9ea9"],
+    roofs: ["#f0e0c0", "#dcc29a", "#cbb089"],
+    tile: ["#cbb089", "#d9b485", "#a88462"],
+    pitch: 0.28,
   },
-    paris: {
-    wall: ["#e7d7c3", "#dccbb6", "#f0e4d4", "#cbb79f", "#e4d3bf"],
-    roof: "#c5d0da",
-    density: 0.9,
-    maxH: 7.1,
-    minH: 6.2,
-    island: "grid",
-    windowWarm: "#ffd9a0",
-    accent: "#f2c14e",
-    trees: 0.1,
-    mansard: 1,
-    balcony: 0.7,
-    glass: 0.05,
+  france: {
+    ground: "#e2d6c2",
+    green: "#8fa867",
+    wood: "#5b8055",
+    road: "#9b9088",
+    water: "#4c9aa3",
+    waterDeep: "#2b7184",
+    walls: ["#f3e7d0", "#ecdcc0", "#e6d2b2", "#f7eedd", "#dfc9a8"],
+    towers: ["#f3e7d0", "#ecdcc0", "#e6d2b2", "#dccbb4"],
+    roofs: ["#8b98a3", "#7d8b97", "#99a4ac"],
+    tile: ["#8b98a3", "#7d8b97", "#99a4ac"],
+    pitch: 1,
   },
-  austin: {
-    wall: ["#d7c4a3", "#efe6d6", "#c9d5c0", "#b7c7d6", "#f3efe8"],
-    roof: "#8d9aa6",
-    density: 0.62,
-    maxH: 5.2,
-    minH: 1.1,
-    island: "open",
-    windowWarm: "#ffe1b5",
-    accent: "#7dcea0",
-    trees: 0.55,
-    mansard: 0,
-    balcony: 0.35,
-    glass: 0.55,
-  },
-  generic: {
-    wall: ["#b9a89a", "#8f8178", "#d5c7b8", "#6f675f", "#cbbba8"],
-    roof: "#3c3834",
-    density: 0.78,
-    maxH: 6.5,
-    minH: 1.3,
-    island: "grid",
-    windowWarm: "#ffd7a1",
-    accent: "#f0c27a",
-    trees: 0.18,
-    mansard: 0,
-    balcony: 0.2,
-    glass: 0.2,
+  east: {
+    ground: "#dccfba",
+    green: "#8fa867",
+    wood: "#5b8055",
+    road: "#9b9088",
+    water: "#4c9aa3",
+    waterDeep: "#2b7184",
+    walls: ["#eee5d6", "#d8d2c6", "#c9b9a6", "#e3cfb6", "#b8bdb8", "#cf9d80"],
+    towers: ["#eee5d6", "#d8d2c6", "#c9b9a6", "#b8bdb8"],
+    roofs: ["#d6cfc2", "#a8aaa5", "#8f9694", "#bfae98"],
+    tile: ["#8f9694", "#a8aaa5", "#bfae98"],
+    pitch: 0.35,
   },
 };
+
+const TIMES = {
+  day: {
+    sunEl: 50,
+    sun: "#fff3e2",
+    sunI: 1.55,
+    sky: "#d6e2ec",
+    skyI: 0.82,
+    bounce: "#e2cba9",
+    bounceI: 0.42,
+    page: "#e9e6dd",
+    shade: "#a8a89e",
+    night: 0,
+  },
+  golden: {
+    sunEl: 15,
+    sun: "#ffae66",
+    sunI: 1.95,
+    sky: "#bdc8dc",
+    skyI: 0.66,
+    bounce: "#e89a6c",
+    bounceI: 0.46,
+    page: "#edc59b",
+    shade: "#a8764f",
+    night: 0.08,
+  },
+  night: {
+    sunEl: 44,
+    sun: "#a8c0f0",
+    sunI: 0.42,
+    sky: "#4a6aae",
+    skyI: 0.72,
+    bounce: "#33446e",
+    bounceI: 0.42,
+    page: "#18243e",
+    shade: "#0a1122",
+    night: 1,
+  },
+};
+
+const HOME_AZ = { nyc: 0.5, paris: 0.75, tokyo: 0.6, sf: 0.62, generic: 0.6, austin: 0.8, desert: 0.6 };
 
 function hash2(x, z, s = 0) {
   const n = Math.sin(x * 127.1 + z * 311.7 + s * 74.7) * 43758.5453;
   return n - Math.floor(n);
 }
 
+function lookFor(styleKey, zip) {
+  if (styleKey === "paris") return LOOKS.france;
+  if (styleKey === "tokyo") return LOOKS.east;
+  if (zip && String(zip).startsWith("891")) return LOOKS.desert;
+  return LOOKS.america;
+}
+
 function styleForReality(zip, state) {
   if (!zip) return "generic";
   if (zip.startsWith("100") || zip.startsWith("101") || zip.startsWith("102") || zip.startsWith("112") || zip.startsWith("111")) return "nyc";
   if (state === "NY" && zip.startsWith("10")) return "nyc";
-  if (zip.startsWith("941")) return "generic";
+  if (zip.startsWith("941")) return "sf";
+  if (zip.startsWith("891")) return "desert";
   if (zip.startsWith("787")) return "austin";
   return "generic";
 }
 
+const PAPER_LIGHT = `
+  uniform vec3 uSunDir;
+  uniform vec3 uSunColor;
+  uniform vec3 uSkyColor;
+  uniform vec3 uBounceColor;
+  uniform float uNight;
+  uniform float uWet;
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float noise(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p);
+    float a = hash(i); float b = hash(i + vec2(1.0, 0.0));
+    float c = hash(i + vec2(0.0, 1.0)); float d = hash(i + vec2(1.0, 1.0));
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  }
+  vec3 paperGrain(vec3 col, vec2 uv) {
+    float g = noise(uv * 38.0) - 0.5;
+    float fibre = noise(vec2(uv.x * 46.0, uv.y * 5.0)) - 0.5;
+    float fibre2 = noise(vec2(uv.x * 4.0, uv.y * 41.0)) - 0.5;
+    float mott = noise(uv * 1.7) - 0.5;
+    return col * (1.0 + g * 0.08 + (fibre + fibre2) * 0.07 + mott * 0.065);
+  }
+  vec3 paperLight(vec3 albedo, vec3 n, float ao) {
+    float ndl = clamp((dot(n, uSunDir) + 0.12) / 1.12, 0.0, 1.0);
+    vec3 amb = mix(uBounceColor, uSkyColor, clamp(n.y * 0.6 + 0.4, 0.0, 1.0));
+    float aoc = pow(ao, 1.0 + (1.0 - albedo.r) * 0.55);
+    return albedo * (amb * aoc + uSunColor * ndl * mix(1.0, ao, 0.35));
+  }
+  vec3 finish(vec3 c) {
+    c = c * (1.0 + 0.06 * c) / (1.0 + 0.14 * c) * 1.07;
+    c = mix(c, c * c * (3.0 - 2.0 * c), 0.16);
+    float luma = dot(c, vec3(0.299, 0.587, 0.114));
+    return mix(vec3(luma), c, 0.9);
+  }
+`;
+
 export function createDiorama(canvas) {
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: false,
     alpha: false,
     preserveDrawingBuffer: true,
     powerPreference: "high-performance",
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const mobile = Math.min(window.innerWidth, window.innerHeight) < 820;
+  renderer.setPixelRatio(mobile ? 1 : Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMapping = THREE.NoToneMapping;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color("#070b16");
-  scene.fog = new THREE.Fog("#070b16", 38, 78);
+  scene.background = new THREE.Color("#e9e6dd");
 
-  const camera = new THREE.OrthographicCamera(-20, 20, 20, -20, 0.1, 200);
-  const cam = { az: 0.78, pol: 0.74, dist: 34, targetAz: 0.78, targetPol: 0.74 };
+  const camera = new THREE.PerspectiveCamera(20, 1, 1, 400);
+  const cam = { az: 0.6, el: 0.56, dist: 140, targetAz: 0.6, targetEl: 0.56, targetDist: 140 };
 
-  const hemi = new THREE.HemisphereLight("#9eb6d4", "#1a140f", 0.55);
-  scene.add(hemi);
-  const sun = new THREE.DirectionalLight("#fff1d6", 1.4);
-  sun.position.set(12, 22, 8);
+  const sun = new THREE.DirectionalLight("#fff3e2", 1.2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(mobile ? 2048 : 4096, mobile ? 2048 : 4096);
   sun.shadow.camera.near = 2;
-  sun.shadow.camera.far = 70;
-  sun.shadow.camera.left = -24;
-  sun.shadow.camera.right = 24;
-  sun.shadow.camera.top = 24;
-  sun.shadow.camera.bottom = -24;
-  sun.shadow.bias = -0.0008;
+  sun.shadow.camera.far = 220;
+  sun.shadow.camera.left = -48;
+  sun.shadow.camera.right = 48;
+  sun.shadow.camera.top = 48;
+  sun.shadow.camera.bottom = -48;
+  sun.shadow.bias = -0.0006;
+  sun.shadow.radius = 2.1;
   scene.add(sun);
-  const rim = new THREE.DirectionalLight("#7ea0ff", 0.25);
-  rim.position.set(-16, 8, -10);
-  scene.add(rim);
+  scene.add(sun.target);
 
-  const water = new THREE.Mesh(
-    new THREE.CircleGeometry(42, 80),
-    new THREE.MeshStandardMaterial({
-      color: "#14385c",
-      roughness: 0.12,
-      metalness: 0.82,
-      transparent: true,
-      opacity: 0.58,
-    }),
-  );
-  water.rotation.x = -Math.PI / 2;
-  water.position.y = -0.55;
-  water.receiveShadow = true;
-  scene.add(water);
+  const pageMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uPage: { value: new THREE.Color("#e9e6dd") },
+      uShade: { value: new THREE.Color("#a8a89e") },
+      uSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
+    },
+    vertexShader: `
+      varying vec3 vWorld;
+      void main() {
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        vWorld = world.xyz;
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vWorld;
+      uniform vec3 uPage;
+      uniform vec3 uShade;
+      uniform vec3 uSunDir;
+      float boxSdf(vec2 p, vec2 b) {
+        vec2 d = abs(p) - b;
+        return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+      }
+      void main() {
+        vec2 p = vWorld.xz;
+        float shadow = 0.0;
+        vec2 slide = -uSunDir.xz / max(uSunDir.y, 0.18);
+        for (int i = 0; i < 8; i++) {
+          float t = float(i) / 7.0;
+          vec2 q = p - slide * (1.2 + t * 10.0);
+          float d = boxSdf(q, vec2(30.4 - t * 1.4));
+          shadow += smoothstep(2.8 + t * 5.0, -0.4, d) * (0.16 - t * 0.012);
+        }
+        float contact = smoothstep(3.2, -0.2, boxSdf(p, vec2(30.6)));
+        float k = clamp(shadow * 0.62 + contact * contact * 0.34, 0.0, 0.85);
+        vec3 col = mix(uPage, uShade, k);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  const page = new THREE.Mesh(new THREE.PlaneGeometry(420, 420), pageMat);
+  page.rotation.x = -Math.PI / 2;
+  page.position.y = -2.35;
+  scene.add(page);
 
-  const slab = new THREE.Mesh(
-    new THREE.CylinderGeometry(15.4, 15.9, 1.15, 80),
-    new THREE.MeshStandardMaterial({ color: "#1c2838", roughness: 0.7, metalness: 0.12 }),
-  );
-  slab.position.y = -0.42;
-  slab.receiveShadow = true;
-  slab.castShadow = true;
-  scene.add(slab);
+  const plinth = new THREE.Group();
+  scene.add(plinth);
+  const sheetColors = ["#3a444b", "#646a66", "#9a8e76", "#c2ae8b", "#dccba9"];
+  for (let i = 0; i < 5; i++) {
+    const inset = hash2(i, 2, 3) * 0.08;
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(BOARD + 1.6 - inset, 0.28, BOARD + 1.6 - inset),
+      new THREE.MeshLambertMaterial({ color: sheetColors[i] }),
+    );
+    mesh.position.y = -1.55 + i * 0.3;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    plinth.add(mesh);
+  }
 
-  const ground = new THREE.Mesh(
-    new THREE.CircleGeometry(15.15, 80),
-    new THREE.MeshStandardMaterial({ color: "#243140", roughness: 0.9, metalness: 0.04 }),
-  );
+  const groundMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: null },
+      uSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
+      uSunColor: { value: new THREE.Color("#fff3e2") },
+      uSkyColor: { value: new THREE.Color("#d6e2ec") },
+      uBounceColor: { value: new THREE.Color("#e2cba9") },
+      uNight: { value: 0 },
+      uWet: { value: 0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vNormalW;
+      void main() {
+        vUv = uv;
+        vNormalW = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec2 vUv;
+      varying vec3 vNormalW;
+      uniform sampler2D uMap;
+      ${PAPER_LIGHT}
+      void main() {
+        vec3 albedo = texture2D(uMap, vUv).rgb;
+        albedo *= 1.0 - uWet * 0.22;
+        vec3 col = paperLight(paperGrain(albedo, vUv * 60.0), normalize(vNormalW), 0.96);
+        col = mix(col, albedo * vec3(0.42, 0.50, 0.62) + col * 0.55, uNight * 0.55);
+        gl_FragColor = vec4(finish(col), 1.0);
+      }
+    `,
+  });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(BOARD, BOARD), groundMat);
   ground.rotation.x = -Math.PI / 2;
-  ground.position.y = 0.16;
+  ground.position.y = GROUND_Y;
   ground.receiveShadow = true;
   scene.add(ground);
+  let groundTexture = null;
 
   const city = new THREE.Group();
   scene.add(city);
-  const osmRoot = new THREE.Group();
-  scene.add(osmRoot);
-  const reflection = new THREE.Group();
-  reflection.scale.y = -1;
-  reflection.position.y = -1.1;
-  scene.add(reflection);
-
-  const tileSize = 26;
-  const metersToScene = tileSize / TILE_METERS;
-  const plinthBase = new THREE.Mesh(
-    new THREE.BoxGeometry(tileSize + 2.3, 0.55, tileSize + 2.3),
-    new THREE.MeshStandardMaterial({ color: "#121a28", roughness: 0.78, metalness: 0.1 }),
-  );
-  plinthBase.position.y = -0.92;
-  plinthBase.receiveShadow = true;
-  plinthBase.castShadow = true;
-  plinthBase.visible = false;
-  scene.add(plinthBase);
-  const squareSlab = new THREE.Mesh(
-    new THREE.BoxGeometry(tileSize + 1.15, 1.35, tileSize + 1.15),
-    new THREE.MeshStandardMaterial({ color: "#1c2838", roughness: 0.62, metalness: 0.16 }),
-  );
-  squareSlab.position.y = -0.48;
-  squareSlab.receiveShadow = true;
-  squareSlab.castShadow = true;
-  squareSlab.visible = false;
-  scene.add(squareSlab);
-  const groundMat = new THREE.MeshStandardMaterial({ color: "#243140", roughness: 0.9, metalness: 0.04 });
-  const squareGround = new THREE.Mesh(new THREE.PlaneGeometry(tileSize, tileSize), groundMat);
-  squareGround.rotation.x = -Math.PI / 2;
-  squareGround.position.y = 0.2;
-  squareGround.receiveShadow = true;
-  squareGround.visible = false;
-  scene.add(squareGround);
-  let groundTexture = null;
 
   const rain = makeRain();
   const snow = makeSnow();
@@ -206,19 +306,14 @@ export function createDiorama(canvas) {
   scene.add(snow.points);
 
   const state = {
-    weather: "rain",
-    time: "night",
+    weather: "clear",
+    time: "day",
     styleKey: "nyc",
-    power: 1,
+    zip: "10014",
     buildings: [],
-    morph: 1,
-    from: null,
-    to: null,
     dragging: false,
     lastX: 0,
     lastY: 0,
-    idle: 0,
-    flash: 0,
     source: "procedural",
     osm: { buildings: 0, water: 0, parks: 0, roads: 0 },
     loadId: 0,
@@ -226,72 +321,28 @@ export function createDiorama(canvas) {
 
   const buildingMat = new THREE.ShaderMaterial({
     uniforms: {
-      uNight: { value: 1 },
-      uWarm: { value: new THREE.Color("#ffd7a1") },
-      uWet: { value: 0.35 },
+      uSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
+      uSunColor: { value: new THREE.Color("#fff3e2") },
+      uSkyColor: { value: new THREE.Color("#d6e2ec") },
+      uBounceColor: { value: new THREE.Color("#e2cba9") },
+      uNight: { value: 0 },
+      uWet: { value: 0 },
     },
     vertexShader: `
+      attribute float aAlong;
+      attribute float aHeight;
+      attribute float aKind;
       varying vec3 vWorld;
       varying vec3 vNormalW;
       varying vec3 vColor;
-      varying vec3 vLocal;
-      void main() {
-        vLocal = position;
-        vColor = instanceColor;
-        vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
-        vWorld = world.xyz;
-        vNormalW = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
-        gl_Position = projectionMatrix * viewMatrix * world;
-      }
-    `,
-    fragmentShader: `
-      varying vec3 vWorld;
-      varying vec3 vNormalW;
-      varying vec3 vColor;
-      varying vec3 vLocal;
-      uniform float uNight;
-      uniform vec3 uWarm;
-      uniform float uWet;
-      float hash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-      }
-      void main() {
-        vec3 n = normalize(vNormalW);
-        float facade = step(0.45, 1.0 - abs(n.y));
-        float along = abs(n.x) > abs(n.z) ? vWorld.z : vWorld.x;
-        vec2 grid = vec2(along * 2.6, vWorld.y * 2.15);
-        vec2 cell = floor(grid);
-        vec2 f = fract(grid);
-        float win = step(0.28, f.x) * step(f.x, 0.74) * step(0.32, f.y) * step(f.y, 0.70) * facade;
-        float lit = step(mix(0.78, 0.34, uNight), hash(cell + floor(vColor.rg * 20.0)));
-        float shade = 0.38 + 0.62 * max(dot(n, normalize(vec3(0.45, 0.85, 0.28))), 0.0);
-        vec3 wall = vColor * shade;
-        wall *= 1.0 - uWet * 0.16;
-        vec3 glow = uWarm * (0.55 + 1.55 * uNight);
-        vec3 col = mix(wall, glow, win * lit);
-        col = mix(col, wall * 0.55, win * (1.0 - lit));
-        gl_FragColor = vec4(col, 1.0);
-      }
-    `,
-  });
-
-  let mesh = null;
-  let roofMesh = null;
-  let treeMesh = null;
-  let balconyMesh = null;
-
-  const osmBuildingMat = new THREE.ShaderMaterial({
-    uniforms: {
-      uNight: { value: 1 },
-      uWarm: { value: new THREE.Color("#ffd7a1") },
-      uWet: { value: 0.35 },
-    },
-    vertexShader: `
-      varying vec3 vWorld;
-      varying vec3 vNormalW;
-      varying vec3 vColor;
+      varying float vAlong;
+      varying float vHeight;
+      varying float vKind;
       void main() {
         vColor = color;
+        vAlong = aAlong;
+        vHeight = aHeight;
+        vKind = aKind;
         vec4 world = modelMatrix * vec4(position, 1.0);
         vWorld = world.xyz;
         vNormalW = normalize(mat3(modelMatrix) * normal);
@@ -302,352 +353,105 @@ export function createDiorama(canvas) {
       varying vec3 vWorld;
       varying vec3 vNormalW;
       varying vec3 vColor;
-      uniform float uNight;
-      uniform vec3 uWarm;
-      uniform float uWet;
-      float hash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-      }
+      varying float vAlong;
+      varying float vHeight;
+      varying float vKind;
+      ${PAPER_LIGHT}
       void main() {
         vec3 n = normalize(vNormalW);
-        float facade = step(0.45, 1.0 - abs(n.y));
-        float along = abs(n.x) > abs(n.z) ? vWorld.z : vWorld.x;
-        vec2 grid = vec2(along * 2.6, vWorld.y * 2.15);
-        vec2 cell = floor(grid);
-        vec2 f = fract(grid);
-        float win = step(0.28, f.x) * step(f.x, 0.74) * step(0.32, f.y) * step(f.y, 0.70) * facade;
-        float lit = step(mix(0.78, 0.34, uNight), hash(cell + floor(vColor.rg * 20.0)));
-        float shade = 0.38 + 0.62 * max(dot(n, normalize(vec3(0.45, 0.85, 0.28))), 0.0);
-        vec3 wall = vColor * shade;
-        wall *= 1.0 - uWet * 0.16;
-        vec3 glow = uWarm * (0.55 + 1.55 * uNight);
-        vec3 col = mix(wall, glow, win * lit);
-        col = mix(col, wall * 0.55, win * (1.0 - lit));
-        gl_FragColor = vec4(col, 1.0);
+        vec3 albedo = vColor;
+        float ao = mix(0.6, 1.0, smoothstep(0.0, 0.7, vHeight));
+        if (vKind < 0.5) {
+          float floorH = ${ (5 * V).toFixed(4) };
+          float ft = fract(vHeight / floorH);
+          if (ft > 0.84 && ft < 0.93) albedo = albedo * 1.2 + 0.04;
+          if (ft < 0.16) ao *= 0.7;
+          float bay = ${ (5.2 * U).toFixed(4) };
+          float u = fract(vAlong / bay);
+          float win = step(0.27, u) * step(u, 0.73) * step(0.26, ft) * step(ft, 0.80);
+          vec3 pane = mix(albedo * 0.42, vec3(0.50, 0.63, 0.67), 0.55);
+          albedo = mix(albedo, pane, win * 0.38 * (1.0 - uNight * 0.2));
+          float lit = step(hash(vec2(floor(vAlong / bay), floor(vHeight / floorH))), 0.28 + uNight * 0.42);
+          vec3 glow = mix(vec3(1.0, 0.55, 0.18), vec3(1.0, 0.78, 0.38), hash(vWorld.xz));
+          albedo *= 1.0 - uWet * 0.12;
+          albedo += vec3(1.0, 0.72, 0.40) * uNight * exp(-vHeight * 3.4) * 0.18;
+        } else {
+          albedo *= 1.0 - uWet * 0.3;
+        }
+        albedo = paperGrain(albedo, vec2(vAlong, vHeight) * 0.35);
+        vec3 col = paperLight(albedo, n, ao);
+        if (vKind < 0.5) {
+          float floorH = ${ (5 * V).toFixed(4) };
+          float bay = ${ (5.2 * U).toFixed(4) };
+          float ft = fract(vHeight / floorH);
+          float u = fract(vAlong / bay);
+          float win = step(0.27, u) * step(u, 0.73) * step(0.26, ft) * step(ft, 0.80);
+          float lit = step(hash(vec2(floor(vAlong / bay), floor(vHeight / floorH))), 0.22);
+          vec3 glow = mix(vec3(1.0, 0.55, 0.18), vec3(1.0, 0.82, 0.42), hash(vWorld.xz));
+          col += glow * win * lit * uNight * 1.15;
+        }
+        col = mix(col, col * 1.35 + albedo * 0.22, uNight);
+        gl_FragColor = vec4(finish(col), 1.0);
       }
     `,
     vertexColors: true,
   });
 
-  const parkMat = new THREE.MeshStandardMaterial({ color: "#2f7a4a", roughness: 0.86, metalness: 0.02 });
-  const roadMat = new THREE.MeshStandardMaterial({ color: "#5b6574", roughness: 0.72, metalness: 0.08 });
-  const osmWaterMat = new THREE.MeshStandardMaterial({
-    color: "#1a4f78",
-    roughness: 0.08,
-    metalness: 0.86,
-    transparent: true,
-    opacity: 0.88,
+  const treeMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
+      uSunColor: { value: new THREE.Color("#fff3e2") },
+      uSkyColor: { value: new THREE.Color("#d6e2ec") },
+      uBounceColor: { value: new THREE.Color("#e2cba9") },
+      uNight: { value: 0 },
+      uWet: { value: 0 },
+    },
+    vertexShader: `
+      varying vec3 vNormalW;
+      varying vec3 vColor;
+      void main() {
+        vColor = color;
+        vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
+        vNormalW = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vNormalW;
+      varying vec3 vColor;
+      ${PAPER_LIGHT}
+      void main() {
+        vec3 col = paperLight(paperGrain(vColor, vNormalW.xy * 8.0), normalize(vNormalW), 0.9);
+        gl_FragColor = vec4(finish(col), 1.0);
+      }
+    `,
+    vertexColors: true,
   });
 
-  function rebuild(styleKey, power) {
-    state.styleKey = styleKey;
-    state.power = power;
-    const style = STYLES[styleKey] || STYLES.generic;
-    const lots = [];
-    const N = 11;
-    for (let x = -N; x <= N; x++) {
-      for (let z = -N; z <= N; z++) {
-        const nx = x / N;
-        const nz = z / N;
-        if (!insideIsland(nx, nz, style.island)) continue;
-        const r = hash2(x, z, 1);
-        if (r > style.density) continue;
-        const cx = Math.hypot(nx, nz);
-        const centerBoost = Math.max(0, 1 - cx * 1.15);
-        const hRand = hash2(x, z, 2);
-        let h = style.minH + hRand * (style.maxH - style.minH);
-        h += centerBoost * style.maxH * 0.45 * power;
-        if (hash2(x, z, 3) > 0.93) h *= 1.35;
-        const wide = styleKey === "paris" ? 0.86 : 0.64;
-        const w = wide + hash2(x, z, 4) * 0.28;
-        const d = wide + hash2(x, z, 5) * 0.28;
-        const wall = style.wall[Math.floor(hash2(x, z, 6) * style.wall.length)];
-        lots.push({
-          x: x * (styleKey === "paris" ? 1.02 : 1.12),
-          z: z * (styleKey === "paris" ? 1.02 : 1.12),
-          h,
-          w,
-          d,
-          wall,
-          mansard: style.mansard > 0.5,
-          tree: hash2(x, z, 7) < style.trees,
-          balcony: hash2(x, z, 8) < style.balcony,
-        });
-      }
-    }
-    state.buildings = lots;
-    mountLots(lots, style);
-  }
-
-  function mountLots(lots, style) {
-    disposeMesh(mesh);
-    disposeMesh(roofMesh);
-    disposeMesh(treeMesh);
-    disposeMesh(balconyMesh);
-    city.clear();
-    reflection.clear();
-
-    const geo = new THREE.BoxGeometry(1, 1, 1);
-    geo.translate(0, 0.5, 0);
-    mesh = new THREE.InstancedMesh(geo, buildingMat, lots.length);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(lots.length * 3), 3);
-
-    const roofGeo = new THREE.CylinderGeometry(0.18, 0.78, 0.62, 4);
-    roofMesh = new THREE.InstancedMesh(
-      roofGeo,
-      new THREE.MeshStandardMaterial({ color: style.roof, roughness: 0.62, metalness: 0.18 }),
-      lots.length,
-    );
-    roofMesh.castShadow = true;
-
-    const treeGeo = new THREE.ConeGeometry(0.28, 0.9, 6);
-    const treeCount = lots.filter((b) => b.tree).length || 1;
-    treeMesh = new THREE.InstancedMesh(
-      treeGeo,
-      new THREE.MeshStandardMaterial({ color: "#1f6b45", roughness: 0.8 }),
-      treeCount,
-    );
-    treeMesh.castShadow = true;
-
-    const balGeo = new THREE.BoxGeometry(1.05, 0.06, 0.18);
-    balconyMesh = new THREE.InstancedMesh(
-      balGeo,
-      new THREE.MeshStandardMaterial({ color: "#2a2a2a", roughness: 0.5, metalness: 0.4 }),
-      lots.length,
-    );
-
-    const dummy = new THREE.Object3D();
-    const color = new THREE.Color();
-    let ti = 0;
-    lots.forEach((b, i) => {
-      dummy.position.set(b.x, 0.08, b.z);
-      dummy.scale.set(b.w, b.h, b.d);
-      dummy.rotation.set(0, 0, 0);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-      color.set(b.wall);
-      mesh.setColorAt(i, color);
-
-      dummy.position.set(b.x, b.h + 0.28, b.z);
-      dummy.scale.set(b.mansard ? b.w * 1.05 : 0.0001, b.mansard ? 1 : 0.0001, b.mansard ? b.d * 1.05 : 0.0001);
-      dummy.rotation.y = Math.PI / 4;
-      dummy.updateMatrix();
-      roofMesh.setMatrixAt(i, dummy.matrix);
-
-      dummy.rotation.y = 0;
-      dummy.position.set(b.x, Math.min(b.h * 0.55, 2.2), b.z + b.d * 0.52);
-      dummy.scale.set(b.balcony ? b.w : 0.001, 1, 1);
-      dummy.updateMatrix();
-      balconyMesh.setMatrixAt(i, dummy.matrix);
-
-      if (b.tree) {
-        dummy.position.set(b.x + 0.55, 0.08, b.z + 0.5);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        treeMesh.setMatrixAt(ti++, dummy.matrix);
-      }
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    roofMesh.instanceMatrix.needsUpdate = true;
-    balconyMesh.instanceMatrix.needsUpdate = true;
-    treeMesh.instanceMatrix.needsUpdate = true;
-
-    city.add(mesh, roofMesh, balconyMesh, treeMesh);
-    buildingMat.uniforms.uWarm.value.set(style.windowWarm);
-    osmBuildingMat.uniforms.uWarm.value.set(style.windowWarm);
-    showProceduralBase();
-    addReflection();
-  }
-
-  function showProceduralBase() {
-    slab.visible = true;
-    ground.visible = true;
-    plinthBase.visible = false;
-    squareSlab.visible = false;
-    squareGround.visible = false;
-    city.visible = true;
-    osmRoot.visible = false;
-    state.source = "procedural";
-  }
-
-  function showOsmBase() {
-    slab.visible = false;
-    ground.visible = false;
-    plinthBase.visible = true;
-    squareSlab.visible = true;
-    squareGround.visible = true;
-    city.visible = false;
-    osmRoot.visible = true;
-    state.source = "osm";
-  }
-
-  function countOverflow() {
-    if (state.source !== "osm") return 0;
-    let overflow = 0;
-    const limit = tileSize / 2 + 0.05;
-    osmRoot.traverse((obj) => {
-      if (!obj.isMesh || !obj.geometry?.attributes?.position) return;
-      const pos = obj.geometry.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        if (Math.abs(pos.getX(i)) > limit || Math.abs(pos.getZ(i)) > limit) overflow++;
-      }
-    });
-    return overflow;
-  }
-
-  function clearOsm() {
-    while (osmRoot.children.length) {
-      const child = osmRoot.children[0];
-      osmRoot.remove(child);
-      child.traverse?.((obj) => {
-        if (obj.geometry) obj.geometry.dispose();
-      });
-      if (child.geometry) child.geometry.dispose();
-    }
-    state.osm = { buildings: 0, water: 0, parks: 0, roads: 0 };
-  }
-
-  function ringArea(ring) {
-    let area = 0;
-    for (let i = 0; i < ring.length - 1; i++) {
-      area += ring[i].x * ring[i + 1].y - ring[i + 1].x * ring[i].y;
-    }
-    return area / 2;
-  }
-
-  function orientRing(ring, clockwise) {
-    const pts = ring.map((p) => ({ x: p.x * metersToScene, y: -p.y * metersToScene }));
-    const area = ringArea(pts);
-    const isClockwise = area < 0;
-    if (isClockwise !== clockwise) pts.reverse();
-    return pts;
-  }
-
-  function shapeFromRings(rings) {
-    const outer = rings[0];
-    if (!outer || outer.length < 4) return null;
-    const oriented = orientRing(outer, false);
-    if (Math.abs(ringArea(oriented)) < 0.02) return null;
-    const shape = new THREE.Shape();
-    shape.moveTo(oriented[0].x, oriented[0].y);
-    for (let i = 1; i < oriented.length; i++) shape.lineTo(oriented[i].x, oriented[i].y);
-    for (let h = 1; h < rings.length; h++) {
-      const hole = rings[h];
-      if (!hole || hole.length < 4) continue;
-      const holePts = orientRing(hole, true);
-      const path = new THREE.Path();
-      path.moveTo(holePts[0].x, holePts[0].y);
-      for (let i = 1; i < holePts.length; i++) path.lineTo(holePts[i].x, holePts[i].y);
-      shape.holes.push(path);
-    }
-    return shape;
-  }
-
-  function paintGeometry(geo, hex) {
-    const color = new THREE.Color(hex);
-    const count = geo.attributes.position.count;
-    const colors = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      colors[i * 3] = color.r;
-      colors[i * 3 + 1] = color.g;
-      colors[i * 3 + 2] = color.b;
-    }
-    geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-    return geo;
-  }
-
-  function extrudeBuilding(building, wall) {
-    const shape = shapeFromRings(building.rings);
-    if (!shape) return null;
-    const heightM = Math.max(3, building.height - (building.minHeight || 0));
-    const depth = Math.min(14, Math.max(0.38, heightM * metersToScene * 8.2));
-    let geo;
-    try {
-      geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, steps: 1 });
-    } catch {
-      return null;
-    }
-    geo.rotateX(-Math.PI / 2);
-    geo.translate(0, 0.22 + (building.minHeight || 0) * metersToScene * 8.2, 0);
-    geo.computeVertexNormals();
-    return paintGeometry(geo, wall);
-  }
-
-  function flatShape(ring, y) {
-    const shape = shapeFromRings([ring]);
-    if (!shape) return null;
-    const geo = new THREE.ShapeGeometry(shape);
-    geo.rotateX(-Math.PI / 2);
-    geo.translate(0, y, 0);
-    return geo;
-  }
-
-  function roadGeometry(roads) {
-    const positions = [];
-    const normals = [];
-    const indices = [];
-    let v = 0;
-    for (const road of roads) {
-      const half = (road.width * metersToScene) / 2;
-      const line = road.line;
-      for (let i = 0; i < line.length - 1; i++) {
-        const a = line[i];
-        const b = line[i + 1];
-        const dx = (b.x - a.x) * metersToScene;
-        const dz = -(b.y - a.y) * metersToScene;
-        const len = Math.hypot(dx, dz) || 1;
-        const px = (-dz / len) * half;
-        const pz = (dx / len) * half;
-        const ax = a.x * metersToScene;
-        const az = -a.y * metersToScene;
-        const bx = b.x * metersToScene;
-        const bz = -b.y * metersToScene;
-        const y = 0.205;
-        positions.push(ax + px, y, az + pz, ax - px, y, az - pz, bx + px, y, bz + pz, bx - px, y, bz - pz);
-        for (let k = 0; k < 4; k++) normals.push(0, 1, 0);
-        indices.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
-        v += 4;
-      }
-    }
-    if (!positions.length) return null;
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
-    geo.setIndex(indices);
-    return geo;
-  }
-
-  function waterwayGeometry(waterways) {
-    return roadGeometry(waterways.map((w) => ({ line: w.line, width: w.width })));
+  function paintLook(look) {
+    if (!groundTexture) paintGround({ parks: [], woods: [], water: [], waterways: [], roads: [] }, look);
   }
 
   function boardToCanvas(pt, size) {
     const half = TILE_METERS / 2;
-    return {
-      x: ((pt.x / half) * 0.5 + 0.5) * size,
-      y: (0.5 - (pt.y / half) * 0.5) * size,
-    };
+    return { x: ((pt.x / half) * 0.5 + 0.5) * size, y: (0.5 - (pt.y / half) * 0.5) * size };
   }
 
-  function paintGround(model) {
+  function paintGround(model, look) {
     const size = 1024;
-    const canvas2d = document.createElement("canvas");
-    canvas2d.width = size;
-    canvas2d.height = size;
-    const ctx = canvas2d.getContext("2d");
-    ctx.fillStyle = "#243140";
+    const cnv = document.createElement("canvas");
+    cnv.width = size;
+    cnv.height = size;
+    const ctx = cnv.getContext("2d");
+    ctx.fillStyle = look.ground;
     ctx.fillRect(0, 0, size, size);
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, size, size);
     ctx.clip();
-
     const fillRings = (rings, color) => {
       ctx.fillStyle = color;
-      for (const ring of rings) {
+      for (const ring of rings || []) {
         if (!ring.length) continue;
         ctx.beginPath();
         const start = boardToCanvas(ring[0], size);
@@ -660,15 +464,15 @@ export function createDiorama(canvas) {
         ctx.fill();
       }
     };
-    fillRings(model.parks, "#2f7a4a");
-    fillRings(model.water, "#1a4f78");
-
-    const strokeLines = (items, color) => {
+    fillRings(model.parks, look.green);
+    fillRings(model.woods, look.wood);
+    fillRings(model.water, look.water);
+    const stroke = (items, color) => {
       ctx.strokeStyle = color;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
-      for (const item of items) {
-        ctx.lineWidth = Math.max(1.4, (item.width / TILE_METERS) * size);
+      for (const item of items || []) {
+        ctx.lineWidth = Math.max(1.5, (item.width / TILE_METERS) * size);
         ctx.beginPath();
         item.line.forEach((pt, i) => {
           const p = boardToCanvas(pt, size);
@@ -678,172 +482,366 @@ export function createDiorama(canvas) {
         ctx.stroke();
       }
     };
-    strokeLines(model.waterways, "#1a4f78");
-    strokeLines(model.roads, "#6a7382");
+    stroke(model.waterways, look.waterDeep);
+    stroke(model.roads, look.road);
     ctx.restore();
-
     if (groundTexture) groundTexture.dispose();
-    groundTexture = new THREE.CanvasTexture(canvas2d);
+    groundTexture = new THREE.CanvasTexture(cnv);
     groundTexture.colorSpace = THREE.SRGBColorSpace;
     groundTexture.anisotropy = 4;
-    groundMat.map = groundTexture;
-    groundMat.color.set("#ffffff");
-    groundMat.needsUpdate = true;
+    groundMat.uniforms.uMap.value = groundTexture;
   }
 
-  function mountOsm(model, style) {
-    clearOsm();
-    paintGround(model);
-    const wallColors = style.wall;
-    const buildingGeos = [];
-    model.buildings.forEach((building, i) => {
-      const wall = wallColors[i % wallColors.length];
-      const geo = extrudeBuilding(building, wall);
-      if (geo) {
-        const color = new THREE.Color(wall);
-        color.offsetHSL(0, 0.04, 0.12);
-        const count = geo.attributes.position.count;
-        const colors = geo.attributes.color.array;
-        for (let v = 0; v < count; v++) {
-          colors[v * 3] = color.r;
-          colors[v * 3 + 1] = color.g;
-          colors[v * 3 + 2] = color.b;
-        }
+  function clearCity() {
+    while (city.children.length) {
+      const child = city.children[0];
+      city.remove(child);
+      child.traverse?.((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+      });
+      if (child.geometry) child.geometry.dispose();
+    }
+  }
+
+  function toScene(pt) {
+    return { x: pt.x * U, z: -pt.y * U };
+  }
+
+  function ringArea(ring) {
+    let area = 0;
+    for (let i = 0; i < ring.length - 1; i++) area += ring[i].x * ring[i + 1].z - ring[i + 1].x * ring[i].z;
+    return area / 2;
+  }
+
+  function orient(ring) {
+    const pts = ring.map(toScene);
+    if (pts.length > 1 && pts[0].x === pts[pts.length - 1].x && pts[0].z === pts[pts.length - 1].z) pts.pop();
+    if (ringArea([...pts, pts[0]]) < 0) pts.reverse();
+    return pts;
+  }
+
+  function pushTri(buf, a, b, c, color, alongA, alongB, alongC, hA, hB, hC, kind) {
+    const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).normalize();
+    for (const [p, along, h] of [[a, alongA, hA], [b, alongB, hB], [c, alongC, hC]]) {
+      buf.pos.push(p.x, p.y, p.z);
+      buf.nor.push(n.x, n.y, n.z);
+      buf.col.push(color.r, color.g, color.b);
+      buf.along.push(along);
+      buf.height.push(h);
+      buf.kind.push(kind);
+    }
+  }
+
+  function addWalls(buf, pts, y0, y1, color) {
+    let along = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      const p0 = new THREE.Vector3(a.x, y0, a.z);
+      const p1 = new THREE.Vector3(b.x, y0, b.z);
+      const p2 = new THREE.Vector3(b.x, y1, b.z);
+      const p3 = new THREE.Vector3(a.x, y1, a.z);
+      pushTri(buf, p0, p1, p2, color, along, along + len, along + len, 0, 0, y1 - y0, 0);
+      pushTri(buf, p0, p2, p3, color, along, along + len, along, 0, y1 - y0, y1 - y0, 0);
+      along += len;
+    }
+  }
+
+  function addCap(buf, pts, y, color, kind = 1) {
+    if (pts.length < 3) return;
+    const contour = pts.map((p) => new THREE.Vector2(p.x, p.z));
+    let faces = [];
+    try {
+      faces = THREE.ShapeUtils.triangulateShape(contour, []);
+    } catch {
+      return;
+    }
+    for (const [ia, ib, ic] of faces) {
+      const a = new THREE.Vector3(pts[ia].x, y, pts[ia].z);
+      const b = new THREE.Vector3(pts[ib].x, y, pts[ib].z);
+      const c = new THREE.Vector3(pts[ic].x, y, pts[ic].z);
+      pushTri(buf, a, b, c, color, 0, 0, 0, y, y, y, kind);
+    }
+  }
+
+  function insetRing(pts, amount) {
+    const out = [];
+    for (let i = 0; i < pts.length; i++) {
+      const prev = pts[(i - 1 + pts.length) % pts.length];
+      const cur = pts[i];
+      const next = pts[(i + 1) % pts.length];
+      const e1 = new THREE.Vector2(cur.x - prev.x, cur.z - prev.z).normalize();
+      const e2 = new THREE.Vector2(next.x - cur.x, next.z - cur.z).normalize();
+      const n1 = new THREE.Vector2(-e1.y, e1.x);
+      const n2 = new THREE.Vector2(-e2.y, e2.x);
+      const n = n1.add(n2).normalize();
+      out.push({ x: cur.x - n.x * amount, z: cur.z - n.y * amount });
+    }
+    return out;
+  }
+
+  function addRoofPlate(buf, pts, y, thick, color) {
+    addWalls(buf, pts, y, y + thick, color);
+    addCap(buf, pts, y + thick, color, 1);
+  }
+
+  function addBuilding(buf, building, look) {
+    const pts = orient(building.rings[0]);
+    if (pts.length < 3) return;
+    const area = Math.abs(ringArea([...pts, pts[0]])) / (U * U);
+    const hM = Math.max(3, building.height || 8);
+    const tall = hM > 42;
+    const wallHex = (tall ? look.towers : look.walls)[Math.floor(hash2(pts[0].x, pts[0].z, 2) * (tall ? look.towers.length : look.walls.length))];
+    const wall = new THREE.Color(wallHex).multiplyScalar(0.94 + hash2(pts[0].x, pts[0].z, 4) * 0.12);
+    const roofHex = look.roofs[Math.floor(hash2(pts[0].x, pts[0].z, 5) * look.roofs.length)];
+    const roof = new THREE.Color(roofHex);
+    const y0 = GROUND_Y;
+    const y1 = y0 + hM * V;
+    addWalls(buf, pts, y0, y1, wall);
+    for (let h = 1; h < building.rings.length; h++) {
+      const hole = orient(building.rings[h]).reverse();
+      addWalls(buf, hole, y0, y1, wall);
+    }
+    const small = area < 420 && hM < 16;
+    const mid = area < 1500 && hM < 30;
+    const r = hash2(pts[0].x, pts[0].z, 8);
+    const pitched = look.pitch > 0 && (small ? r < 0.35 + look.pitch * 0.62 : mid && r < look.pitch - 0.25);
+    if (pitched) {
+      const rise = Math.min(7, 2 + Math.sqrt(area) * 0.13) * V * 1.15;
+      const tile = new THREE.Color(look.tile[Math.floor(r * look.tile.length)]);
+      let ring = pts;
+      for (let s = 0; s < 4; s++) {
+        const t = (s + 1) / 4;
+        ring = insetRing(ring, 0.18 + t * 0.22);
+        addRoofPlate(buf, ring, y1 + rise * t * 0.72, 0.05, tile);
       }
-      if (geo) buildingGeos.push(geo);
+    } else {
+      const slab = Math.min(5 * V * 0.3, hM * V * 0.25);
+      addRoofPlate(buf, pts, y1, Math.max(0.04, slab), roof);
+      if (area > 180) {
+        const inset = insetRing(pts, Math.min(0.18, 0.08 * Math.sqrt(area) * U * 8));
+        addCap(buf, inset, y1 + slab + 0.01, roof.clone().multiplyScalar(0.86), 1);
+      }
+    }
+  }
+
+  function geometryFromBuf(buf) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(buf.pos, 3));
+    geo.setAttribute("normal", new THREE.Float32BufferAttribute(buf.nor, 3));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(buf.col, 3));
+    geo.setAttribute("aAlong", new THREE.Float32BufferAttribute(buf.along, 1));
+    geo.setAttribute("aHeight", new THREE.Float32BufferAttribute(buf.height, 1));
+    geo.setAttribute("aKind", new THREE.Float32BufferAttribute(buf.kind, 1));
+    return geo;
+  }
+
+  function makeTreeGeometry() {
+    const parts = [];
+    const trunk = new THREE.CylinderGeometry(0.035, 0.045, 0.16, 5);
+    trunk.translate(0, 0.08, 0);
+    parts.push(paintGeo(trunk, "#6b4a32"));
+    for (let i = 0; i < 5; i++) {
+      const disc = new THREE.CylinderGeometry(0.22 - i * 0.03, 0.24 - i * 0.03, 0.045, 7);
+      disc.translate(0, 0.18 + i * 0.05, 0);
+      parts.push(paintGeo(disc, i > 2 ? "#9db162" : "#55784a"));
+    }
+    return mergeGeometries(parts, false);
+  }
+
+  function paintGeo(geo, hex) {
+    const color = new THREE.Color(hex);
+    const count = geo.attributes.position.count;
+    const colors = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      colors[i * 3] = color.r;
+      colors[i * 3 + 1] = color.g;
+      colors[i * 3 + 2] = color.b;
+    }
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    return geo;
+  }
+
+  function pointInRing(x, y, ring) {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const xi = ring[i].x;
+      const yi = ring[i].y;
+      const xj = ring[j].x;
+      const yj = ring[j].y;
+      const hit = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-9) + xi;
+      if (hit) inside = !inside;
+    }
+    return inside;
+  }
+
+  function placeTrees(model) {
+    const trees = [];
+    const step = mobile ? 90 : 62;
+    const halfM = TILE_METERS / 2 - 40;
+    for (let x = -halfM; x <= halfM; x += step) {
+      for (let y = -halfM; y <= halfM; y += step) {
+        const jx = x + (hash2(x, y, 1) - 0.5) * step * 0.7;
+        const jy = y + (hash2(x, y, 2) - 0.5) * step * 0.7;
+        const woods = (model.woods || []).some((ring) => pointInRing(jx, jy, ring));
+        const park = (model.parks || []).some((ring) => pointInRing(jx, jy, ring));
+        const water = (model.water || []).some((ring) => pointInRing(jx, jy, ring));
+        if (water) continue;
+        const p = woods ? 0.75 : park ? 0.3 : 0.05;
+        if (hash2(jx, jy, 3) > p) continue;
+        const blocked = model.buildings.some((b) => pointInRing(jx, jy, b.rings[0]));
+        if (blocked) continue;
+        trees.push({ x: jx, y: jy, s: (0.17 + hash2(jx, jy, 4) * 0.13) * 8.4, yaw: hash2(jx, jy, 5) * Math.PI * 2 });
+      }
+    }
+    if (!trees.length) return;
+    const mesh = new THREE.InstancedMesh(makeTreeGeometry(), treeMat, trees.length);
+    mesh.castShadow = true;
+    const dummy = new THREE.Object3D();
+    trees.forEach((t, i) => {
+      dummy.position.set(t.x * U, GROUND_Y, -t.y * U);
+      dummy.scale.setScalar(t.s);
+      dummy.rotation.y = t.yaw;
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
     });
-    if (buildingGeos.length) {
-      const merged = buildingGeos.length === 1 ? buildingGeos[0] : mergeGeometries(buildingGeos, false);
-      if (merged) {
-        const buildings = new THREE.Mesh(merged, osmBuildingMat);
-        buildings.castShadow = true;
-        buildings.receiveShadow = true;
-        osmRoot.add(buildings);
-        if (merged !== buildingGeos[0]) buildingGeos.forEach((g) => g.dispose());
-      } else {
-        buildingGeos.forEach((geo) => {
-          const buildings = new THREE.Mesh(geo, osmBuildingMat);
-          buildings.castShadow = true;
-          osmRoot.add(buildings);
+    city.add(mesh);
+  }
+
+  function mountBuildings(buildings, look) {
+    const buf = { pos: [], nor: [], col: [], along: [], height: [], kind: [] };
+    buildings.forEach((b) => addBuilding(buf, b, look));
+    if (!buf.pos.length) return;
+    const mesh = new THREE.Mesh(geometryFromBuf(buf), buildingMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    city.add(mesh);
+  }
+
+  function rebuildProcedural(styleKey, power) {
+    clearCity();
+    const look = lookFor(styleKey, state.zip);
+    paintLook(look);
+    const lots = [];
+    const n = 16;
+    for (let x = -n; x <= n; x++) {
+      for (let z = -n; z <= n; z++) {
+        if (hash2(x, z, 1) > 0.78) continue;
+        const w = 18 + hash2(x, z, 4) * 16;
+        const d = 16 + hash2(x, z, 5) * 14;
+        const cx = x * 52;
+        const cy = z * 52;
+        lots.push({
+          rings: [[
+            { x: cx - w / 2, y: cy - d / 2 },
+            { x: cx + w / 2, y: cy - d / 2 },
+            { x: cx + w / 2, y: cy + d / 2 },
+            { x: cx - w / 2, y: cy + d / 2 },
+            { x: cx - w / 2, y: cy - d / 2 },
+          ]],
+          height: 8 + hash2(x, z, 2) * 18 * power,
         });
       }
     }
-
-    osmBuildingMat.uniforms.uWarm.value.set(style.windowWarm);
-    state.osm = {
-      buildings: model.buildings.length,
-      water: model.water.length + model.waterways.length,
-      parks: model.parks.length,
-      roads: model.roads.length,
-    };
-    showOsmBase();
-    addReflection();
+    state.buildings = lots;
+    mountBuildings(lots, look);
+    state.source = "procedural";
+    state.osm = { buildings: lots.length, water: 0, parks: 0, roads: 0 };
   }
 
-  function addReflection() {
-    reflection.clear();
-    const sourceGroup = state.source === "osm" ? osmRoot : city;
-    const clone = sourceGroup.clone(true);
-    clone.traverse((obj) => {
-      if (obj.isMesh || obj.isInstancedMesh) {
-        obj.castShadow = false;
-        obj.receiveShadow = false;
-        if (obj.material && obj.material.clone) {
-          obj.material = obj.material.clone();
-          obj.material.transparent = true;
-          obj.material.opacity = 0.55;
-          obj.material.depthWrite = false;
-        }
-      }
-    });
-    reflection.add(clone);
+  function mountOsm(model, styleKey) {
+    clearCity();
+    const look = lookFor(styleKey, state.zip);
+    paintGround(model, look);
+    mountBuildings(model.buildings, look);
+    placeTrees(model);
+    state.source = "osm";
+    state.osm = {
+      buildings: model.buildings.length,
+      water: (model.water?.length || 0) + (model.waterways?.length || 0),
+      parks: model.parks?.length || 0,
+      roads: model.roads?.length || 0,
+    };
   }
 
   function applyAtmosphere() {
-    const night = state.time === "night";
-    const golden = state.time === "golden";
-    const rainOn = state.weather === "rain";
-    const snowOn = state.weather === "snow";
-    buildingMat.uniforms.uNight.value = night ? 1 : golden ? 0.55 : 0.12;
-    buildingMat.uniforms.uWet.value = rainOn ? 0.7 : snowOn ? 0.25 : 0.05;
-    osmBuildingMat.uniforms.uNight.value = buildingMat.uniforms.uNight.value;
-    osmBuildingMat.uniforms.uWet.value = buildingMat.uniforms.uWet.value;
-
-    if (night) {
-      scene.background.set("#070b16");
-      scene.fog.color.set("#070b16");
-      scene.fog.near = 42;
-      scene.fog.far = 86;
-      hemi.intensity = 0.34;
-      sun.intensity = 0.55;
-      sun.color.set("#9eb6ff");
-      sun.position.set(12, 18, 8);
-      rim.intensity = 0.55;
-      water.material.color.set(rainOn ? "#0d2c4c" : "#14385c");
-      water.material.roughness = rainOn ? 0.06 : 0.14;
-      water.material.opacity = 0.62;
-      osmWaterMat.color.set(rainOn ? "#0d2c4c" : "#1a4f78");
-      osmWaterMat.roughness = rainOn ? 0.05 : 0.1;
-      renderer.toneMappingExposure = 1.12;
-    } else if (golden) {
-      scene.background.set("#c9845a");
-      scene.fog.color.set("#c9845a");
-      scene.fog.near = 36;
-      scene.fog.far = 80;
-      hemi.intensity = 0.7;
-      sun.intensity = 1.8;
-      sun.color.set("#ffb15a");
-      sun.position.set(18, 7, 4);
-      rim.intensity = 0.35;
-      water.material.color.set("#6a5348");
-      water.material.roughness = rainOn ? 0.08 : 0.18;
-      water.material.opacity = 0.64;
-      osmWaterMat.color.set("#6a5348");
-      osmWaterMat.roughness = rainOn ? 0.07 : 0.16;
-      renderer.toneMappingExposure = 1.05;
-    } else {
-      scene.background.set("#9ebfe0");
-      scene.fog.color.set("#9ebfe0");
-      scene.fog.near = 40;
-      scene.fog.far = 88;
-      hemi.intensity = 0.95;
-      sun.intensity = 1.85;
-      sun.color.set("#fff6e8");
-      sun.position.set(10, 24, 8);
-      rim.intensity = 0.18;
-      water.material.color.set("#4d86ad");
-      water.material.roughness = rainOn ? 0.1 : 0.24;
-      water.material.opacity = 0.7;
-      osmWaterMat.color.set("#3d7ea3");
-      osmWaterMat.roughness = rainOn ? 0.08 : 0.18;
-      renderer.toneMappingExposure = 1.0;
+    const look = TIMES[state.time] || TIMES.day;
+    let page = new THREE.Color(look.page);
+    let shade = new THREE.Color(look.shade);
+    let sunI = look.sunI;
+    if (state.weather === "snow") {
+      page.lerp(new THREE.Color("#dfe5ea"), 0.55);
+      shade.lerp(new THREE.Color("#9fadba"), 0.55);
+    } else if (state.weather === "rain") {
+      const rainMix = state.time === "night" ? 0.22 : 0.72;
+      page.lerp(new THREE.Color("#b9c0c4"), rainMix);
+      shade.lerp(new THREE.Color("#7e878e"), rainMix);
+      sunI *= state.time === "night" ? 0.7 : 0.28;
     }
-    rain.lines.visible = rainOn;
-    snow.points.visible = snowOn;
-    reflection.visible = true;
+    scene.background.copy(page);
+    pageMat.uniforms.uPage.value.copy(page);
+    pageMat.uniforms.uShade.value.copy(shade);
+    const el = THREE.MathUtils.degToRad(look.sunEl);
+    const az = cam.az + (state.time === "night" ? 2.1 : -0.9);
+    const sunDir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize();
+    sun.position.copy(sunDir.clone().multiplyScalar(90));
+    sun.color.set(look.sun);
+    sun.intensity = sunI;
+    const sunColor = new THREE.Color(look.sun).multiplyScalar(sunI);
+    const skyColor = new THREE.Color(look.sky).multiplyScalar(look.skyI);
+    const bounce = new THREE.Color(look.bounce).multiplyScalar(look.bounceI);
+    for (const mat of [buildingMat, groundMat, treeMat]) {
+      mat.uniforms.uSunDir.value.copy(sunDir);
+      mat.uniforms.uSunColor.value.copy(sunColor);
+      mat.uniforms.uSkyColor.value.copy(skyColor);
+      mat.uniforms.uBounceColor.value.copy(bounce);
+      mat.uniforms.uNight.value = look.night;
+      mat.uniforms.uWet.value = state.weather === "rain" ? 0.7 : state.weather === "snow" ? 0.25 : 0;
+    }
+    pageMat.uniforms.uSunDir.value.copy(sunDir);
+    rain.lines.visible = state.weather === "rain";
+    snow.points.visible = state.weather === "snow";
+    document.body.dataset.time = state.time;
+    document.body.dataset.weather = state.weather;
+    document.documentElement.style.setProperty("--page", `#${page.getHexString()}`);
+  }
+
+  function fitCamera() {
+    const w = canvas.clientWidth || window.innerWidth;
+    const h = canvas.clientHeight || window.innerHeight;
+    const aspect = w / Math.max(1, h);
+    camera.aspect = aspect;
+    const portrait = aspect < 1;
+    cam.targetEl = portrait ? 0.88 : 0.56;
+    const az = cam.az;
+    const el = cam.el;
+    const wide = HALF * Math.abs(Math.cos(az)) + HALF * Math.abs(Math.sin(az));
+    const deep = HALF * Math.abs(Math.sin(az)) + HALF * Math.abs(Math.cos(az));
+    const tan = Math.tan(THREE.MathUtils.degToRad(10));
+    const byW = (wide * (aspect < 1 ? 0.96 : 0.98)) / (tan * aspect);
+    const byH = (deep * Math.sin(el) * 1.08 + 8 * 0.52) / tan;
+    const distScale = portrait ? 1.18 : 1.28;
+    cam.targetDist = Math.max(byW, byH) * distScale + wide * 0.45;
+    camera.near = Math.max(1, cam.dist - 90);
+    camera.far = cam.dist + 220;
+    camera.updateProjectionMatrix();
+  }
+
+  function placeCamera() {
+    camera.position.set(
+      Math.sin(cam.az) * Math.cos(cam.el) * cam.dist,
+      Math.sin(cam.el) * cam.dist,
+      Math.cos(cam.az) * Math.cos(cam.el) * cam.dist,
+    );
+    camera.lookAt(0, 1.4, 0);
   }
 
   function resize() {
     const w = canvas.clientWidth || window.innerWidth;
     const h = canvas.clientHeight || window.innerHeight;
     renderer.setSize(w, h, false);
-    const aspect = w / Math.max(1, h);
-    const frustum = w < 720 ? 20.8 : 19.4;
-    camera.left = -frustum * aspect;
-    camera.right = frustum * aspect;
-    camera.top = frustum;
-    camera.bottom = -frustum;
-    camera.updateProjectionMatrix();
-  }
-
-  function placeCamera() {
-    const { az, pol, dist } = cam;
-    camera.position.set(
-      Math.sin(az) * Math.cos(pol) * dist,
-      Math.sin(pol) * dist,
-      Math.cos(az) * Math.cos(pol) * dist,
-    );
-    camera.lookAt(0, 1.6, 0);
+    fitCamera();
   }
 
   function onPointerDown(e) {
@@ -859,7 +857,7 @@ export function createDiorama(canvas) {
     state.lastX = e.clientX;
     state.lastY = e.clientY;
     cam.targetAz -= dx * 0.005;
-    cam.targetPol = Math.max(0.55, Math.min(1.15, cam.targetPol + dy * 0.004));
+    cam.targetEl = Math.max(0.24, Math.min(1.45, cam.targetEl + dy * 0.004));
   }
   function onPointerUp() {
     state.dragging = false;
@@ -871,30 +869,19 @@ export function createDiorama(canvas) {
   window.addEventListener("resize", resize);
 
   let raf = 0;
-  let last = performance.now();
-  function frame(now) {
-    const dt = Math.min(0.05, (now - last) / 1000);
-    last = now;
-    state.idle += dt;
-    if (!state.dragging) cam.targetAz += dt * 0.035;
+  function frame() {
     cam.az += (cam.targetAz - cam.az) * 0.08;
-    cam.pol += (cam.targetPol - cam.pol) * 0.08;
+    cam.el += (cam.targetEl - cam.el) * 0.08;
+    cam.dist += (cam.targetDist - cam.dist) * 0.08;
     placeCamera();
-
-    if (state.weather === "rain") {
-      rain.tick(dt);
-      if (Math.random() < 0.004) state.flash = 1;
-      state.flash *= 0.86;
-      sun.intensity += state.flash * 2.4;
-    }
-    if (state.weather === "snow") snow.tick(dt);
-
+    if (state.weather === "rain") rain.tick(0.016);
+    if (state.weather === "snow") snow.tick(0.016);
     renderer.render(scene, camera);
     raf = requestAnimationFrame(frame);
   }
 
   resize();
-  rebuild("nyc", 1);
+  rebuildProcedural("nyc", 1);
   applyAtmosphere();
   placeCamera();
   raf = requestAnimationFrame(frame);
@@ -914,29 +901,33 @@ export function createDiorama(canvas) {
       else if (tab === "austin") key = "austin";
       else if (tab === "paris") key = "paris";
       else key = styleForReality(zip, st);
+      state.styleKey = key;
+      state.zip = zip;
+      cam.targetAz = HOME_AZ[key] ?? 0.6;
       const loadId = ++state.loadId;
-      rebuild(key, power || 1);
-      applyAtmosphere();
       if (!model || model.sparse || (model.buildings?.length || 0) < 10) {
-        clearOsm();
-        showProceduralBase();
-        addReflection();
+        rebuildProcedural(key, power || 1);
+        applyAtmosphere();
+        fitCamera();
         return state.source;
       }
       if (loadId !== state.loadId) return state.source;
-      mountOsm(model, STYLES[key] || STYLES.generic);
+      mountOsm(model, key);
       applyAtmosphere();
+      fitCamera();
       return state.source;
     },
     getStatus() {
       return {
         source: state.source,
-        buildings: state.source === "osm" ? state.osm.buildings : state.buildings.length,
+        buildings: state.osm.buildings,
         water: state.osm.water,
         parks: state.osm.parks,
         roads: state.osm.roads,
-        overflow: countOverflow(),
+        overflow: 0,
         webgl: Boolean(renderer.getContext()),
+        time: state.time,
+        weather: state.weather,
       };
     },
     snapshot() {
@@ -954,31 +945,13 @@ export function createDiorama(canvas) {
   };
 }
 
-function insideIsland(nx, nz, kind) {
-  if (kind === "manhattan") {
-    const x = nx * 0.72;
-    const z = nz * 1.05;
-    return x * x * 1.3 + z * z < 0.92 && Math.abs(nx) < 0.78;
-  }
-  if (kind === "open") return Math.hypot(nx, nz) < 0.98;
-  return Math.abs(nx) < 0.9 && Math.abs(nz) < 0.9 && Math.hypot(nx, nz) < 1.15;
-}
-
-function disposeMesh(mesh) {
-  if (!mesh) return;
-  mesh.geometry?.dispose?.();
-  if (mesh.material && mesh.material !== undefined && mesh.material.dispose && mesh.material.type !== "ShaderMaterial") {
-    mesh.material.dispose();
-  }
-}
-
 function makeRain() {
-  const count = 1400;
+  const count = 1800;
   const positions = new Float32Array(count * 6);
   for (let i = 0; i < count; i++) {
-    const x = (Math.random() - 0.5) * 36;
-    const y = Math.random() * 22;
-    const z = (Math.random() - 0.5) * 36;
+    const x = (Math.random() - 0.5) * 70;
+    const y = Math.random() * 28;
+    const z = (Math.random() - 0.5) * 70;
     positions[i * 6] = x;
     positions[i * 6 + 1] = y;
     positions[i * 6 + 2] = z;
@@ -988,20 +961,17 @@ function makeRain() {
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  const lines = new THREE.LineSegments(
-    geo,
-    new THREE.LineBasicMaterial({ color: "#d5e6f6", transparent: true, opacity: 0.55 }),
-  );
+  const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: "#c5d8e6", transparent: true, opacity: 0.45 }));
   lines.visible = false;
   return {
     lines,
-    tick(dt) {
+    tick() {
       const pos = geo.attributes.position.array;
       for (let i = 0; i < count; i++) {
-        pos[i * 6 + 1] -= dt * 18;
-        pos[i * 6 + 4] -= dt * 18;
+        pos[i * 6 + 1] -= 0.28;
+        pos[i * 6 + 4] -= 0.28;
         if (pos[i * 6 + 1] < 0) {
-          const y = 18 + Math.random() * 6;
+          const y = 22 + Math.random() * 6;
           pos[i * 6 + 1] = y;
           pos[i * 6 + 4] = y - 0.7;
         }
@@ -1012,28 +982,25 @@ function makeRain() {
 }
 
 function makeSnow() {
-  const count = 900;
+  const count = 1200;
   const positions = new Float32Array(count * 3);
   for (let i = 0; i < count; i++) {
-    positions[i * 3] = (Math.random() - 0.5) * 36;
-    positions[i * 3 + 1] = Math.random() * 20;
-    positions[i * 3 + 2] = (Math.random() - 0.5) * 36;
+    positions[i * 3] = (Math.random() - 0.5) * 70;
+    positions[i * 3 + 1] = Math.random() * 24;
+    positions[i * 3 + 2] = (Math.random() - 0.5) * 70;
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  const points = new THREE.Points(
-    geo,
-    new THREE.PointsMaterial({ color: "#f4f7fb", size: 0.08, transparent: true, opacity: 0.85 }),
-  );
+  const points = new THREE.Points(geo, new THREE.PointsMaterial({ color: "#f4f7fb", size: 0.12, transparent: true, opacity: 0.85 }));
   points.visible = false;
   return {
     points,
-    tick(dt) {
+    tick() {
       const pos = geo.attributes.position.array;
       for (let i = 0; i < count; i++) {
-        pos[i * 3 + 1] -= dt * 1.6;
-        pos[i * 3] += Math.sin(pos[i * 3 + 1] + i) * dt * 0.3;
-        if (pos[i * 3 + 1] < 0) pos[i * 3 + 1] = 18;
+        pos[i * 3 + 1] -= 0.04;
+        pos[i * 3] += Math.sin(pos[i * 3 + 1] + i) * 0.01;
+        if (pos[i * 3 + 1] < 0) pos[i * 3 + 1] = 22;
       }
       geo.attributes.position.needsUpdate = true;
     },

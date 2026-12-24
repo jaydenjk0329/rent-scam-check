@@ -11,9 +11,9 @@
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23070b16'/><rect x='8' y='10' width='6' height='14' fill='%23f0c27a'/><rect x='16' y='6' width='8' height='18' fill='%23ffd7a1'/></svg>" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23e9e6dd'/><rect x='8' y='10' width='6' height='14' fill='%23bf7a5d'/><rect x='16' y='6' width='8' height='18' fill='%23d9b596'/></svg>" />
   </head>
-  <body>
+  <body data-time="day" data-weather="clear">
     <main id="hero">
       <header class="topbar">
         <div class="brand">
@@ -22,14 +22,14 @@
         </div>
         <div class="pills" role="group" aria-label="Atmosphere">
           <div class="pillset" id="weather">
-            <button type="button" data-weather="clear" aria-label="Clear"><span class="ico" aria-hidden="true">☀</span><span class="lbl">Clear</span></button>
-            <button type="button" data-weather="rain" class="on" aria-label="Rainstorm"><span class="ico" aria-hidden="true">🌧</span><span class="lbl">Rain</span></button>
+            <button type="button" data-weather="clear" class="on" aria-label="Clear"><span class="ico" aria-hidden="true">☀</span><span class="lbl">Clear</span></button>
+            <button type="button" data-weather="rain" aria-label="Rainstorm"><span class="ico" aria-hidden="true">🌧</span><span class="lbl">Rain</span></button>
             <button type="button" data-weather="snow" aria-label="Snow"><span class="ico" aria-hidden="true">❄</span><span class="lbl">Snow</span></button>
           </div>
           <div class="pillset" id="tod">
-            <button type="button" data-time="day" aria-label="Day"><span class="ico" aria-hidden="true">🌤</span><span class="lbl">Day</span></button>
+            <button type="button" data-time="day" class="on" aria-label="Day"><span class="ico" aria-hidden="true">🌤</span><span class="lbl">Day</span></button>
             <button type="button" data-time="golden" aria-label="Golden Hour"><span class="ico" aria-hidden="true">🌇</span><span class="lbl">Golden</span></button>
-            <button type="button" data-time="night" class="on" aria-label="Night"><span class="ico" aria-hidden="true">☾</span><span class="lbl">Night</span></button>
+            <button type="button" data-time="night" aria-label="Night"><span class="ico" aria-hidden="true">☾</span><span class="lbl">Night</span></button>
           </div>
         </div>
       </header>

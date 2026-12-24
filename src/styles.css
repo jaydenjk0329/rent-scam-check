@@ -4,16 +4,36 @@
 }
 
 :root {
-  --ink: #f6f1e8;
-  --muted: #c9c0b2;
+  --ink: #2c271f;
+  --muted: #6d655b;
+  --line: rgba(70, 58, 42, 0.16);
+  --glass: rgba(255, 251, 244, 0.78);
+  --gold: #9a6232;
+  --bg: #e9e6dd;
+  --page: #e9e6dd;
+  --card: #f7f1e6;
+}
+body[data-time="golden"] {
+  --ink: #3a2418;
+  --muted: #7a5340;
+  --glass: rgba(255, 236, 214, 0.8);
+  --bg: #edc59b;
+  --page: #edc59b;
+  --card: #f6e2cc;
+}
+body[data-time="night"] {
+  --ink: #f3eee4;
+  --muted: #c5c0d2;
   --line: rgba(255, 255, 255, 0.14);
-  --glass: rgba(8, 12, 22, 0.62);
+  --glass: rgba(18, 28, 52, 0.72);
   --gold: #f0c27a;
-  --bg: #070b16;
+  --bg: #18243e;
+  --page: #18243e;
+  --card: #1c2b4c;
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bg); color: var(--ink); }
+html, body { margin: 0; background: var(--page, var(--bg)); color: var(--ink); }
 body {
   font-family: Outfit, "Avenir Next", sans-serif;
   min-height: 100%;
@@ -161,7 +181,7 @@ button { cursor: pointer; }
 .dock input {
   width: 100%;
   border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(255, 255, 255, 0.42);
   border-radius: 12px;
   padding: 8px 10px;
   font-variant-numeric: tabular-nums;
@@ -177,7 +197,7 @@ button { cursor: pointer; }
   right: 18px;
   bottom: 14px;
   margin: 0;
-  color: rgba(246, 241, 232, 0.72);
+  color: color-mix(in srgb, var(--ink) 72%, transparent);
   font-size: 12px;
   letter-spacing: 0.04em;
 }
@@ -186,14 +206,14 @@ button { cursor: pointer; }
   top: auto;
   bottom: 36px;
   margin: 0;
-  color: rgba(246, 241, 232, 0.45);
+  color: color-mix(in srgb, var(--ink) 45%, transparent);
   font-size: 11px;
 }
 
 .board {
   position: relative;
   z-index: 3;
-  background: #090d18;
+  background: var(--page, var(--bg));
   padding: 48px 24px 36px;
   border-top: 1px solid var(--line);
 }
@@ -212,10 +232,10 @@ button { cursor: pointer; }
   margin: 0;
   border-radius: 22px;
   overflow: hidden;
-  background: #10182a;
+  background: var(--card);
   border: 1px solid var(--line);
 }
-.card img { display: block; width: 100%; height: 280px; object-fit: cover; background: #070b16; }
+.card img { display: block; width: 100%; height: 280px; object-fit: cover; background: var(--page, var(--bg)); }
 .card figcaption { padding: 12px 14px 14px; }
 .card strong { display: block; font-family: Fraunces, Palatino, serif; font-size: 22px; font-weight: 540; }
 .card span { color: var(--muted); font-size: 13px; }
@@ -279,7 +299,7 @@ footer { margin-top: 22px; color: #8d867c; font-size: 11px; line-height: 1.45; m
     border-radius: 22px;
     overflow: hidden;
     border: 1px solid var(--line);
-    background: #070b16;
+    background: var(--page, var(--bg));
   }
   .watermark {
     position: absolute;
