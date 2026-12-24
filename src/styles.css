@@ -1,0 +1,257 @@
+@font-face {
+  font-family: "Fraunces Local";
+  src: local("Fraunces");
+}
+
+:root {
+  --ink: #f6f1e8;
+  --muted: #c9c0b2;
+  --line: rgba(255, 255, 255, 0.14);
+  --glass: rgba(8, 12, 22, 0.62);
+  --gold: #f0c27a;
+  --bg: #070b16;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); }
+body {
+  font-family: Outfit, "Avenir Next", sans-serif;
+  min-height: 100%;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+
+#hero {
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+#stage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+.topbar, .tabs, .hud, .dock, .watermark, .hint {
+  position: absolute;
+  z-index: 2;
+}
+
+.topbar {
+  top: 22px;
+  left: 24px;
+  right: 24px;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  pointer-events: none;
+}
+.topbar h1 {
+  margin: 0;
+  max-width: 11ch;
+  font-family: Fraunces, "Iowan Old Style", Palatino, serif;
+  font-weight: 560;
+  font-size: clamp(32px, 4.4vw, 58px);
+  line-height: 0.92;
+  letter-spacing: -0.03em;
+}
+.eyebrow {
+  margin: 0 0 8px;
+  color: var(--gold);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  font-size: 11px;
+}
+
+.pills { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: auto; }
+.pillset, .tabs, .seg, .chips, .actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pillset, .tabs, .dock, .hud {
+  background: var(--glass);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.28);
+}
+.pillset { padding: 4px; border-radius: 999px; }
+.pillset button, .tabs button, .seg button, .chips button, .actions button {
+  border: 0;
+  background: transparent;
+  border-radius: 999px;
+  padding: 7px 11px;
+  color: var(--muted);
+}
+.pillset button.on, .tabs button.on, .seg button.on, .actions button {
+  background: rgba(240, 194, 122, 0.16);
+  color: var(--ink);
+}
+
+.tabs {
+  top: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px;
+  border-radius: 999px;
+}
+
+.hud {
+  right: 24px;
+  left: auto;
+  bottom: 148px;
+  width: min(380px, calc(100vw - 48px));
+  padding: 16px 16px 14px;
+  border-radius: 22px;
+}
+.hud-kicker, .delta, .annual, .buys { margin: 0; color: var(--muted); font-size: 13px; }
+.score {
+  margin: 4px 0 0;
+  font-variant-numeric: tabular-nums;
+  font-family: Fraunces, Palatino, serif;
+  font-size: 64px;
+  line-height: 0.9;
+  letter-spacing: -0.04em;
+}
+.score small { font-size: 22px; color: var(--muted); margin-left: 4px; }
+.tier {
+  margin: 6px 0 8px;
+  font-family: Fraunces, Palatino, serif;
+  font-size: 26px;
+  line-height: 1;
+}
+.verdict {
+  margin: 10px 0 6px;
+  font-family: Fraunces, Palatino, serif;
+  font-size: 18px;
+  line-height: 1.25;
+}
+.actions { margin-top: 12px; }
+.actions button { border: 1px solid var(--line); }
+
+.dock {
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  width: min(920px, calc(100vw - 24px));
+  padding: 10px 12px 12px;
+  border-radius: 22px;
+  display: grid;
+  grid-template-columns: 140px 150px 1fr;
+  gap: 10px 12px;
+  align-items: end;
+}
+.dock label, .dock fieldset { display: flex; flex-direction: column; gap: 4px; margin: 0; border: 0; padding: 0; }
+.dock span, .dock legend, .dock em {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.dock em { text-transform: none; letter-spacing: 0; font-style: normal; color: var(--gold); min-height: 1em; }
+.dock input {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 12px;
+  padding: 8px 10px;
+  font-variant-numeric: tabular-nums;
+}
+.chips { grid-column: 1 / -1; }
+.chips button {
+  border: 1px solid var(--line);
+  font-size: 12px;
+  padding: 6px 10px;
+}
+
+.watermark {
+  right: 18px;
+  bottom: 14px;
+  margin: 0;
+  color: rgba(246, 241, 232, 0.72);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+.hint {
+  right: 18px;
+  top: auto;
+  bottom: 36px;
+  margin: 0;
+  color: rgba(246, 241, 232, 0.45);
+  font-size: 11px;
+}
+
+.board {
+  position: relative;
+  z-index: 3;
+  background: #090d18;
+  padding: 48px 24px 36px;
+  border-top: 1px solid var(--line);
+}
+.board-head h2 {
+  margin: 0 0 22px;
+  font-family: Fraunces, Palatino, serif;
+  font-weight: 540;
+  font-size: clamp(32px, 4vw, 48px);
+}
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.card {
+  margin: 0;
+  border-radius: 22px;
+  overflow: hidden;
+  background: #10182a;
+  border: 1px solid var(--line);
+}
+.card img { display: block; width: 100%; height: 280px; object-fit: cover; background: #070b16; }
+.card figcaption { padding: 12px 14px 14px; }
+.card strong { display: block; font-family: Fraunces, Palatino, serif; font-size: 22px; font-weight: 540; }
+.card span { color: var(--muted); font-size: 13px; }
+footer { margin-top: 22px; color: #8d867c; font-size: 11px; line-height: 1.45; max-width: 980px; }
+
+@media (max-width: 820px) {
+  .topbar { top: 14px; left: 14px; right: 14px; flex-direction: column; }
+  .topbar h1 { max-width: 12ch; font-size: 34px; }
+  .pills { align-items: flex-start; }
+  .tabs {
+    top: auto;
+    bottom: 268px;
+    left: 10px;
+    right: 10px;
+    transform: none;
+    width: auto;
+    max-width: none;
+    justify-content: center;
+  }
+  .tabs button { padding: 6px 8px; font-size: 12px; }
+  .hud {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    bottom: 318px;
+    padding: 10px 12px;
+  }
+  .hud .annual, .hud .buys { display: none; }
+  .score { font-size: 40px; }
+  .tier { font-size: 20px; margin-bottom: 4px; }
+  .verdict { font-size: 14px; margin: 6px 0; }
+  .pills { margin-top: 2px; }
+  .dock { padding: 8px; }
+  .dock {
+    grid-template-columns: 1fr 1fr;
+    bottom: 10px;
+    width: calc(100vw - 16px);
+  }
+  .dock fieldset { grid-column: 1 / -1; }
+  .hint { display: none; }
+  .watermark { bottom: auto; top: 14px; right: 14px; }
+  .grid { grid-template-columns: 1fr; }
+  .card img { height: 220px; }
+}

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Are you getting scammed on rent?</title>
+    <meta name="description" content="Enter a ZIP, rent, and bedrooms. See a live miniature city and whether the rent is a steal or a scam." />
+    <meta property="og:title" content="Are you getting scammed on rent?" />
+    <meta property="og:image" content="/og.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23070b16'/><rect x='8' y='10' width='6' height='14' fill='%23f0c27a'/><rect x='16' y='6' width='8' height='18' fill='%23ffd7a1'/></svg>" />
+  </head>
+  <body>
+    <main id="hero">
+      <canvas id="stage" aria-label="Isometric rent diorama"></canvas>
+
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">ZIP rent check</p>
+          <h1>Are you getting scammed on rent?</h1>
+        </div>
+        <div class="pills" role="group" aria-label="Atmosphere">
+          <div class="pillset" id="weather">
+            <button type="button" data-weather="clear">Clear</button>
+            <button type="button" data-weather="rain" class="on">Rainstorm</button>
+            <button type="button" data-weather="snow">Snow</button>
+          </div>
+          <div class="pillset" id="tod">
+            <button type="button" data-time="day">Day</button>
+            <button type="button" data-time="golden">Golden Hour</button>
+            <button type="button" data-time="night" class="on">Night</button>
+          </div>
+        </div>
+      </header>
+
+      <nav class="tabs" id="tabs" aria-label="City swap">
+        <button type="button" data-tab="reality" class="on">Your Reality</button>
+        <button type="button" data-tab="tokyo">Tokyo</button>
+        <button type="button" data-tab="austin">Austin</button>
+        <button type="button" data-tab="paris">Paris</button>
+      </nav>
+
+      <aside class="hud" id="hud" aria-live="polite">
+        <p class="hud-kicker" id="place">New York, NY · 10014</p>
+        <p class="score"><span id="score">—</span><small>/100</small></p>
+        <p class="tier" id="tier">Loading the block</p>
+        <p class="delta" id="delta"></p>
+        <p class="annual" id="annual"></p>
+        <p class="verdict" id="verdict"></p>
+        <p class="buys" id="buys"></p>
+        <div class="actions">
+          <button type="button" id="download">Download PNG</button>
+          <button type="button" id="tweet">Post to X</button>
+        </div>
+      </aside>
+
+      <form class="dock" id="form">
+        <label>
+          <span>ZIP</span>
+          <input id="zip" name="zip" inputmode="numeric" maxlength="5" autocomplete="postal-code" value="10014" />
+          <em id="zipPreview">New York, NY</em>
+        </label>
+        <label>
+          <span>Monthly rent</span>
+          <input id="rent" name="rent" inputmode="numeric" value="4200" />
+        </label>
+        <fieldset>
+          <legend>Bedrooms</legend>
+          <div class="seg" id="beds">
+            <button type="button" data-br="0">Studio</button>
+            <button type="button" data-br="1" class="on">1BR</button>
+            <button type="button" data-br="2">2BR</button>
+            <button type="button" data-br="3">3BR+</button>
+          </div>
+        </fieldset>
+        <div class="chips" id="chips">
+          <button type="button" data-zip="10014" data-rent="4500" data-br="1">NYC West Village $4.5k</button>
+          <button type="button" data-zip="94123" data-rent="3800" data-br="1">SF Marina $3.8k</button>
+          <button type="button" data-zip="90026" data-rent="3100" data-br="1">LA Silver Lake $3.1k</button>
+          <button type="button" data-zip="48104" data-rent="2200" data-br="1">Ann Arbor $2.2k</button>
+        </div>
+      </form>
+
+      <p class="watermark">@hightechnormie</p>
+      <p class="hint">Drag to tilt · scroll for the four-city board</p>
+    </main>
+
+    <section id="board" class="board">
+      <div class="board-head">
+        <p class="eyebrow">Same rent, four skylines</p>
+        <h2>What this monthly rent buys</h2>
+      </div>
+      <div class="grid" id="grid"></div>
+      <footer>
+        <p id="sources"></p>
+      </footer>
+    </section>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
